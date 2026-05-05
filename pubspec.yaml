@@ -1,0 +1,25 @@
+name: elctromart
+description: "A new Flutter project."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.11.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  provider: ^6.1.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/Audio & Accessories/JBL Charge 5 Portable Bluetooth Speaker/
+    - assets/Audio & Accessories/Sony WH-1000XM5 – Pure Sound, Zero Noise/
+    - assets/Cameras/
+    - assets/Labtops & computers/
+    - assets/SmartPhones/
