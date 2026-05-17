@@ -12,6 +12,9 @@ dependencies:
   provider: ^6.1.1
   http: ^1.2.0          # Exercise 1 – API calls
   path_provider: ^2.1.0 # Exercise 2 & 3 – local file persistence
+  firebase_core: ^3.6.0       # Firebase base SDK
+  firebase_auth: ^5.3.1       # Auth – email/password + Google
+  google_sign_in: ^6.2.1      # Google OAuth flow
 dev_dependencies:
   flutter_test:
     sdk: flutter

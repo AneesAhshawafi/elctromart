@@ -6,6 +6,7 @@ import '../providers/cart_provider.dart';
 import '../providers/favorite_provider.dart';
 import '../models/product_model.dart';
 import '../services/product_service.dart';
+import '../services/auth_service.dart';
 import 'product_detail_screen.dart';
 
 // ── ElectroMart Palette ───────────────────────────────────────────────────────
@@ -228,10 +229,20 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
+          // Logout — the _AuthGate stream listener handles navigation.
           IconButton(
-            icon: const Icon(Icons.notifications_outlined, color: Colors.white, size: 24),
-            onPressed: () {},
+            icon: const Icon(Icons.logout, color: Colors.white, size: 22),
+            tooltip: 'Logout',
+            onPressed: () async {
+              await context.read<AuthService>().signOut();
+              if (context.mounted) {
+                // Pop all routes and return to _AuthGate ('/').
+                // The StreamBuilder sees null user → shows WelcomeScreen.
+                Navigator.of(context)
+                    .pushNamedAndRemoveUntil('/', (_) => false);
+              }
+            },
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
           ),
