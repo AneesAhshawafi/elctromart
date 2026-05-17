@@ -8,19 +8,30 @@ import 'package:path_provider/path_provider.dart';
 import '../models/product_model.dart';
 
 // ── Exercise 1: API endpoint constants ────────────────────────────────────────
-//
-// Categories map directly to the four DummyJSON endpoints required.
 
 const String _baseUrl = 'https://dummyjson.com/products';
 
+/// The three strictly-electronics category endpoints fetched in parallel
+/// when the user selects "All". This avoids the base /products endpoint
+/// which returns unrelated categories (beauty, groceries, etc.).
+const List<String> _electronicsUrls = [
+  '$_baseUrl/category/smartphones',
+  '$_baseUrl/category/laptops',
+  '$_baseUrl/category/mobile-accessories',
+];
+
+/// Internal sentinel value stored in [productEndpoints] for the "All" key.
+/// [fetchProducts] detects this value and branches to [_fetchAllElectronics].
+const String _allSentinel = '__all__';
+
 /// Named endpoint map used by the Home and Category screens.
 ///
-/// Key  = human-readable category label shown in the UI.
-/// Value = full URL to query.
+/// Key   = human-readable category label shown in the UI.
+/// Value = URL to query, or [_allSentinel] for the parallel-fetch path.
 const Map<String, String> productEndpoints = {
-  'All': '$_baseUrl?limit=20',
+  'All':         _allSentinel,                           // → parallel fetch
   'Smartphones': '$_baseUrl/category/smartphones',
-  'Laptops': '$_baseUrl/category/laptops',
+  'Laptops':     '$_baseUrl/category/laptops',
   'Accessories': '$_baseUrl/category/mobile-accessories',
 };
 
@@ -49,12 +60,18 @@ class ProductService {
 
   // ── Public API ──────────────────────────────────────────────────────────────
 
-  /// Fetches products from [url].
+  /// Fetches products from [url] (or all electronics in parallel if [url]
+  /// equals [_allSentinel]).
   ///
-  /// On success  → saves to cache and returns [ProductFetchResult.isOffline]=false.
-  /// On failure  → reads the matching cache file; [ProductFetchResult.isOffline]=true.
+  /// On success  → saves to cache; returns [ProductFetchResult.isOffline]=false.
+  /// On failure  → reads the matching cache file; isOffline=true.
   Future<ProductFetchResult> fetchProducts(String url) async {
-    // Derive a safe filename from the URL so each endpoint has its own cache.
+    // ── Branch: "All" uses parallel fetch instead of a single URL ────────────
+    if (url == _allSentinel) {
+      return _fetchAllElectronics();
+    }
+
+    // ── Single-category fetch ─────────────────────────────────────────────────
     final cacheKey = _urlToCacheKey(url);
 
     try {
@@ -62,14 +79,10 @@ class ProductService {
       final response = await http.get(Uri.parse(url)).timeout(_timeout);
 
       if (response.statusCode != 200) {
-        // Treat non-200 as a failure → fall back to cache.
         throw HttpException('HTTP ${response.statusCode}', uri: Uri.parse(url));
       }
 
-      final Map<String, dynamic> body =
-          jsonDecode(response.body) as Map<String, dynamic>;
-
-      // DummyJSON wraps the list in a "products" key.
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
       final rawList = body['products'] as List<dynamic>;
       final products = rawList
           .map((e) => Product.fromJson(e as Map<String, dynamic>))
@@ -80,20 +93,80 @@ class ProductService {
 
       return ProductFetchResult(products: products, isOffline: false);
     } on SocketException catch (e) {
-      // No internet connection.
       debugLog('SocketException: $e – falling back to cache ($cacheKey)');
       return _loadFromCache(cacheKey);
     } on TimeoutException catch (e) {
-      // Request timed out.
       debugLog('TimeoutException: $e – falling back to cache ($cacheKey)');
       return _loadFromCache(cacheKey);
     } on HttpException catch (e) {
-      // Non-200 HTTP status.
       debugLog('HttpException: $e – falling back to cache ($cacheKey)');
       return _loadFromCache(cacheKey);
     } catch (e) {
-      // Any other unexpected error.
       debugLog('Unknown error: $e – falling back to cache ($cacheKey)');
+      return _loadFromCache(cacheKey);
+    }
+  }
+
+  // ── Parallel "All Electronics" fetch ──────────────────────────────────────
+
+  /// Fires GET requests for all 3 electronics categories **simultaneously**
+  /// using [Future.wait], then merges and shuffles the results.
+  ///
+  /// If any / all requests fail, falls back to `cached_all.json`.
+  Future<ProductFetchResult> _fetchAllElectronics() async {
+    const cacheKey = 'cached_all.json';
+
+    try {
+      debugLog('Parallel fetch: firing ${_electronicsUrls.length} requests...');
+
+      // ── Future.wait fires all 3 HTTP calls at the same time ───────────────
+      final responses = await Future.wait(
+        _electronicsUrls.map(
+          (url) => http.get(Uri.parse(url)).timeout(_timeout),
+        ),
+      );
+
+      // ── Validate & parse each response ───────────────────────────────────
+      final merged = <Product>[];
+
+      for (int i = 0; i < responses.length; i++) {
+        final res = responses[i];
+        if (res.statusCode != 200) {
+          debugLog('Warning: ${_electronicsUrls[i]} returned ${res.statusCode}');
+          continue; // skip this category, still use the others
+        }
+
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        final rawList = body['products'] as List<dynamic>;
+        merged.addAll(
+          rawList.map((e) => Product.fromJson(e as Map<String, dynamic>)),
+        );
+      }
+
+      if (merged.isEmpty) {
+        // All 3 responses were non-200 – fall back to cache.
+        debugLog('All parallel responses failed – falling back to cache.');
+        return _loadFromCache(cacheKey);
+      }
+
+      // ── Shuffle so the Home Screen looks mixed & dynamic ─────────────────
+      merged.shuffle();
+
+      debugLog(
+          'Parallel fetch complete: ${merged.length} products merged & shuffled.');
+
+      // ── Exercise 3: Save merged list to cache ────────────────────────────
+      await _saveToCache(cacheKey, merged);
+
+      return ProductFetchResult(products: merged, isOffline: false);
+    } on SocketException catch (e) {
+      debugLog('SocketException (parallel): $e – falling back to cache.');
+      return _loadFromCache(cacheKey);
+    } on TimeoutException catch (e) {
+      debugLog('TimeoutException (parallel): $e – falling back to cache.');
+      return _loadFromCache(cacheKey);
+    } catch (e) {
+      debugLog('Error in parallel fetch: $e – falling back to cache.');
       return _loadFromCache(cacheKey);
     }
   }
