@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "560479150742",
+    "project_id": "electromart-8063c",
+    "storage_bucket": "electromart-8063c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:560479150742:android:4f42f726dba2bd9471d8b7",
+        "android_client_info": {
+          "package_name": "com.example.elctromart"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAdFrXI39k32-896Uij4srquK39hgVam7o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
