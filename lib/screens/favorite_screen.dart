@@ -92,9 +92,13 @@ class FavoriteScreen extends StatelessWidget {
         child: Row(children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: Image.asset(p.imageUrl, width: 80, height: 80, fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(width: 80, height: 80, color: kBg,
-                child: const Icon(Icons.image, size: 40, color: kOrange)))),
+            child: p.isNetworkImage
+                ? Image.network(p.imageUrl, width: 80, height: 80, fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(width: 80, height: 80, color: kBg,
+                      child: const Icon(Icons.image, size: 40, color: kOrange)))
+                : Image.asset(p.imageUrl, width: 80, height: 80, fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(width: 80, height: 80, color: kBg,
+                      child: const Icon(Icons.image, size: 40, color: kOrange)))),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p.name,

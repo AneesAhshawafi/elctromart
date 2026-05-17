@@ -21,13 +21,29 @@ class ProductDetailScreen extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           // ── Hero Image ───────────────────────────────────────────────────
           Stack(children: [
-            Image.asset(
-              product.imageUrl,
-              height: 340, width: double.infinity, fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(
-                height: 340, width: double.infinity, color: Colors.white,
-                child: const Icon(Icons.image, size: 80, color: kOrange)),
-            ),
+            // Supports both network (API) and local asset images.
+            product.isNetworkImage
+                ? Image.network(
+                    product.imageUrl,
+                    height: 340, width: double.infinity, fit: BoxFit.cover,
+                    loadingBuilder: (_, child, progress) {
+                      if (progress == null) return child;
+                      return Container(
+                        height: 340, width: double.infinity, color: Colors.white,
+                        child: const Center(
+                          child: CircularProgressIndicator(color: kOrange)));
+                    },
+                    errorBuilder: (_, _, _) => Container(
+                      height: 340, width: double.infinity, color: Colors.white,
+                      child: const Icon(Icons.image, size: 80, color: kOrange)),
+                  )
+                : Image.asset(
+                    product.imageUrl,
+                    height: 340, width: double.infinity, fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      height: 340, width: double.infinity, color: Colors.white,
+                      child: const Icon(Icons.image, size: 80, color: kOrange)),
+                  ),
             // gradient fade bottom
             Positioned(bottom: 0, left: 0, right: 0,
               child: Container(height: 90,

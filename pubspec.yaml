@@ -10,6 +10,8 @@ dependencies:
   flutter:
     sdk: flutter
   provider: ^6.1.1
+  http: ^1.2.0          # Exercise 1 – API calls
+  path_provider: ^2.1.0 # Exercise 2 & 3 – local file persistence
 dev_dependencies:
   flutter_test:
     sdk: flutter

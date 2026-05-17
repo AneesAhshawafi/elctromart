@@ -1,8 +1,11 @@
+// ignore_for_file: use_build_context_synchronously
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/cart_provider.dart';
 import '../providers/favorite_provider.dart';
 import '../models/product_model.dart';
+import '../services/product_service.dart';
 import 'product_detail_screen.dart';
 
 // ── ElectroMart Palette ───────────────────────────────────────────────────────
@@ -11,6 +14,17 @@ const Color kOrange = Color(0xFFF04E23); // orange accent (logo)
 const Color kNavy   = Color(0xFF0C1E35); // dark navy (logo)
 const Color kNavyL  = Color(0xFF1A3A5C); // lighter navy for gradients
 
+// ── Exercise 1: Category switcher labels ─────────────────────────────────────
+//
+// Maps the chip label shown in the UI to the DummyJSON endpoint key
+// defined in [productEndpoints].
+const List<Map<String, dynamic>> _homeCategories = [
+  {'label': 'All',         'icon': Icons.devices,     'key': 'All'},
+  {'label': 'Phones',      'icon': Icons.smartphone,  'key': 'Smartphones'},
+  {'label': 'Laptops',     'icon': Icons.laptop,      'key': 'Laptops'},
+  {'label': 'Accessories', 'icon': Icons.headphones,  'key': 'Accessories'},
+];
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -18,88 +32,165 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late List<Product> _featured;
-  late List<Product> _bestSellers;
+  // ── State ───────────────────────────────────────────────────────────────────
+  final ProductService _service = ProductService();
+
+  /// All products fetched for the current category.
+  List<Product> _featured   = [];
+  List<Product> _bestSellers = [];
+
+  bool _isLoading = true;
+
+  /// Exercise 3: true when data came from local cache (no internet).
+  bool _isOffline = false;
+
+  /// Currently selected category key (matches [productEndpoints] keys).
+  String _selectedCategory = 'All';
+
+  // ── Lifecycle ───────────────────────────────────────────────────────────────
 
   @override
   void initState() {
     super.initState();
-    _featured = [
-      Product(
-        id: 'A1', name: 'JBL Charge 5 Speaker', category: 'Audio & Accessories',
-        description: 'Portable Bluetooth speaker with powerful 30W sound, deep bass, and 20-hour battery. IP67 waterproof.',
-        price: 179.99, oldPrice: 229.99,
-        imageUrl: 'assets/Audio & Accessories/JBL Charge 5 Portable Bluetooth Speaker/JBL Charge 5 Portable Bluetooth Speaker.jpg',
-        discountPercent: 22),
-      Product(
-        id: 'C1', name: 'Canon EOS R6 Mark II', category: 'Cameras',
-        description: 'Full-frame mirrorless camera with 40fps burst, 4K 60p video, and advanced subject tracking AF.',
-        price: 2499.99, oldPrice: 2999.99,
-        imageUrl: 'assets/Cameras/Canon EOS R6 Mark II.jpg',
-        discountPercent: 17),
-      Product(
-        id: 'S1', name: 'iPhone 15 Pro Max', category: 'SmartPhones',
-        description: 'Apple\'s most powerful iPhone with A17 Pro chip, titanium design, and a pro camera system.',
-        price: 1199.99, oldPrice: 1399.99,
-        imageUrl: 'assets/SmartPhones/iphone 15 Pro Max.png',
-        discountPercent: 14),
-      Product(
-        id: 'L1', name: 'Dell XPS 13 Plus', category: 'Laptops & Computers',
-        description: 'Ultra-slim 13" laptop with Intel Core i7, OLED touch display, and all-day battery life.',
-        price: 1399.99, oldPrice: 1799.99,
-        imageUrl: 'assets/Labtops & computers/Dell XPS 13 Plus.jpg',
-        discountPercent: 22),
-    ];
-    _bestSellers = [
-      Product(
-        id: 'A2', name: 'Sony WH-1000XM5', category: 'Audio & Accessories',
-        description: 'Industry-leading noise cancelling headphones with 30-hour battery and crystal-clear calling.',
-        price: 349.99, oldPrice: 399.99,
-        imageUrl: 'assets/Audio & Accessories/Sony WH-1000XM5 – Pure Sound, Zero Noise/Sony WH-1000XM5 – Pure Sound, Zero Noise.jpg',
-        discountPercent: 12),
-      Product(
-        id: 'L2', name: 'Dell XPS 13 Plus – Silver', category: 'Laptops & Computers',
-        description: 'Sleek silver edition with touch-sensitive function row and InfinityEdge OLED display.',
-        price: 1299.99,
-        imageUrl: 'assets/Labtops & computers/Dell XPS 13 Plus1.jpg'),
-      Product(
-        id: 'C2', name: 'Canon R6 II – Kit', category: 'Cameras',
-        description: 'Complete mirrorless kit with RF 24-105mm f/4L lens. Versatile and ready to shoot.',
-        price: 3199.99, oldPrice: 3799.99,
-        imageUrl: 'assets/Cameras/1Canon EOS R6 Mark II.jpg',
-        discountPercent: 16),
-    ];
+    _loadProducts('All');
   }
+
+  /// ── Exercise 1 + 3: Fetch products from API (with offline fallback) ────────
+  Future<void> _loadProducts(String categoryKey) async {
+    setState(() {
+      _isLoading = true;
+      _isOffline = false;
+    });
+
+    final url = productEndpoints[categoryKey] ?? productEndpoints['All']!;
+    final result = await _service.fetchProducts(url);
+
+    if (!mounted) return;
+
+    // Split results into "Featured" (first 4) and "Best Sellers" (next 4).
+    final products = result.products;
+    setState(() {
+      _featured    = products.take(4).toList();
+      _bestSellers = products.length > 4 ? products.skip(4).take(4).toList() : [];
+      _isLoading   = false;
+      _isOffline   = result.isOffline;
+      _selectedCategory = categoryKey;
+    });
+
+    // Exercise 3: show offline snackbar if data came from cache.
+    if (result.isOffline && mounted) {
+      _showOfflineSnack();
+    }
+  }
+
+  // ── Build ───────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final cart = Provider.of<CartProvider>(context);
     final fav  = Provider.of<FavoriteProvider>(context);
+
     return Scaffold(
       backgroundColor: kBg,
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildHeader(context),
-            const SizedBox(height: 20),
-            _categoryChips(),
-            const SizedBox(height: 24),
-            _sectionHeader(context, 'Featured Deals', 'Curated picks just for you', _featured),
-            const SizedBox(height: 12),
-            _productRow(_featured, fav, cart),
-            const SizedBox(height: 28),
-            _sectionHeader(context, 'Best Sellers', 'What our customers love most', _bestSellers),
-            const SizedBox(height: 12),
-            _productRow(_bestSellers, fav, cart),
-            const SizedBox(height: 32),
-          ],
-        ),
+      // ── Exercise 3: Offline mode banner ─────────────────────────────────
+      body: Column(
+        children: [
+          if (_isOffline) _offlineBanner(),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeader(context),
+                  const SizedBox(height: 20),
+
+                  // ── Exercise 1: Category switcher ──────────────────────
+                  _categoryChips(),
+                  const SizedBox(height: 24),
+
+                  // ── Exercise 1: Loading indicator ──────────────────────
+                  if (_isLoading)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 80),
+                        child: CircularProgressIndicator(color: kOrange),
+                      ),
+                    )
+                  else ...[
+                    _sectionHeader(
+                      context,
+                      'Featured Deals',
+                      'Curated picks just for you',
+                      _featured,
+                    ),
+                    const SizedBox(height: 12),
+                    _productRow(_featured, fav, cart),
+                    const SizedBox(height: 28),
+
+                    if (_bestSellers.isNotEmpty) ...[
+                      _sectionHeader(
+                        context,
+                        'Best Sellers',
+                        'What our customers love most',
+                        _bestSellers,
+                      ),
+                      const SizedBox(height: 12),
+                      _productRow(_bestSellers, fav, cart),
+                    ],
+                    const SizedBox(height: 32),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  // ── Simple Header ──────────────────────────────────────────────────────────
+  // ── Exercise 3: Offline UI ──────────────────────────────────────────────────
+
+  /// Persistent banner shown at the top when in offline mode.
+  Widget _offlineBanner() {
+    return MaterialBanner(
+      backgroundColor: const Color(0xFF7B3A00),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      content: const Row(
+        children: [
+          Icon(Icons.wifi_off, color: Colors.white, size: 18),
+          SizedBox(width: 8),
+          Text(
+            'Offline mode – showing cached data',
+            style: TextStyle(color: Colors.white, fontSize: 13),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => _loadProducts(_selectedCategory),
+          child: const Text('Retry',
+              style: TextStyle(color: kOrange, fontWeight: FontWeight.bold)),
+        ),
+      ],
+    );
+  }
+
+  void _showOfflineSnack() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(children: [
+          Icon(Icons.wifi_off, color: Colors.white, size: 16),
+          SizedBox(width: 8),
+          Text('Offline mode – loaded from cache'),
+        ]),
+        backgroundColor: Color(0xFF7B3A00),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 3),
+      ),
+    );
+  }
+
+  // ── Header ──────────────────────────────────────────────────────────────────
   Widget _buildHeader(BuildContext context) {
     return Container(
       color: kNavy,
@@ -109,7 +200,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Row(
         children: [
-          // Logo icon
           Container(
             width: 36, height: 36,
             decoration: BoxDecoration(
@@ -119,7 +209,6 @@ class _HomeScreenState extends State<HomeScreen> {
             child: const Icon(Icons.bolt, color: Colors.white, size: 22),
           ),
           const SizedBox(width: 10),
-          // Brand name
           RichText(
             text: const TextSpan(
               children: [
@@ -133,7 +222,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const Spacer(),
-          // Search icon
           IconButton(
             icon: const Icon(Icons.search, color: Colors.white, size: 24),
             onPressed: () {},
@@ -141,7 +229,6 @@ class _HomeScreenState extends State<HomeScreen> {
             constraints: const BoxConstraints(),
           ),
           const SizedBox(width: 16),
-          // Notifications
           IconButton(
             icon: const Icon(Icons.notifications_outlined, color: Colors.white, size: 24),
             onPressed: () {},
@@ -153,63 +240,87 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ── Category Quick-Access Chips ────────────────────────────────────────────
+  // ── Exercise 1: Category Chips ───────────────────────────────────────────────
+  //
+  // Each chip triggers an API call to the matching endpoint.
   Widget _categoryChips() {
-    final cats = [
-      {'label': 'Phones',  'icon': Icons.smartphone},
-      {'label': 'Laptops', 'icon': Icons.laptop},
-      {'label': 'Cameras', 'icon': Icons.camera_alt_outlined},
-      {'label': 'Audio',   'icon': Icons.headphones},
-    ];
     return SizedBox(
       height: 44,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: cats.length,
+        itemCount: _homeCategories.length,
         separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (_, i) {
-          final cat = cats[i];
-          return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: kNavy.withValues(alpha: 0.15)),
-              boxShadow: [BoxShadow(color: kNavy.withValues(alpha: 0.06), blurRadius: 4)],
+          final cat  = _homeCategories[i];
+          final key  = cat['key'] as String;
+          final sel  = _selectedCategory == key;
+
+          return GestureDetector(
+            onTap: () {
+              if (!sel) _loadProducts(key);
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: sel ? kNavy : Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: sel ? kNavy : kNavy.withValues(alpha: 0.15)),
+                boxShadow: [BoxShadow(color: kNavy.withValues(alpha: 0.06), blurRadius: 4)],
+              ),
+              child: Row(children: [
+                Icon(cat['icon'] as IconData,
+                  size: 16,
+                  color: sel ? kOrange : kNavy.withValues(alpha: 0.6)),
+                const SizedBox(width: 6),
+                Text(cat['label'] as String,
+                  style: TextStyle(
+                    color: sel ? Colors.white : kNavy,
+                    fontSize: 13,
+                    fontWeight: sel ? FontWeight.bold : FontWeight.w500)),
+              ]),
             ),
-            child: Row(children: [
-              Icon(cat['icon'] as IconData, size: 16, color: kOrange),
-              const SizedBox(width: 6),
-              Text(cat['label'] as String,
-                style: const TextStyle(color: kNavy, fontSize: 13, fontWeight: FontWeight.w500)),
-            ]),
           );
         },
       ),
     );
   }
 
-  // ── Section Header ─────────────────────────────────────────────────────────
-  Widget _sectionHeader(BuildContext ctx, String title, String sub, List<Product> products) {
+  // ── Section Header ──────────────────────────────────────────────────────────
+  Widget _sectionHeader(BuildContext ctx, String title, String sub,
+      List<Product> products) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kNavy)),
-          Text(sub, style: TextStyle(color: kNavy.withValues(alpha: 0.5), fontSize: 12)),
+            style: const TextStyle(
+                fontSize: 18, fontWeight: FontWeight.bold, color: kNavy)),
+          Text(sub,
+            style: TextStyle(
+                color: kNavy.withValues(alpha: 0.5), fontSize: 12)),
         ]),
         TextButton(
           onPressed: () => _showSheet(ctx, title, products),
-          child: const Text('See all', style: TextStyle(color: kOrange, fontWeight: FontWeight.w600)),
+          child: const Text('See all',
+            style: TextStyle(color: kOrange, fontWeight: FontWeight.w600)),
         ),
       ]),
     );
   }
 
-  // ── Horizontal Product Row ─────────────────────────────────────────────────
-  Widget _productRow(List<Product> products, FavoriteProvider fav, CartProvider cart) {
+  // ── Horizontal Product Row ──────────────────────────────────────────────────
+  Widget _productRow(
+      List<Product> products, FavoriteProvider fav, CartProvider cart) {
+    if (products.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        child: Text('No products available.',
+          style: TextStyle(color: Colors.black38)),
+      );
+    }
     return SizedBox(
       height: 300,
       child: ListView.builder(
@@ -221,7 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ── Product Card ────────────────────────────────────────────────────────────
+  // ── Product Card ─────────────────────────────────────────────────────────────
   Widget _card(Product p, FavoriteProvider fav, CartProvider cart) {
     final isFav = fav.isFavorite(p);
     return GestureDetector(
@@ -233,25 +344,70 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
-          boxShadow: [BoxShadow(color: kNavy.withValues(alpha: 0.08), blurRadius: 10, offset: const Offset(0, 4))],
+          boxShadow: [
+            BoxShadow(color: kNavy.withValues(alpha: 0.08),
+              blurRadius: 10, offset: const Offset(0, 4))
+          ],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Stack(children: [
+            // ── Exercise 1: Network image with asset fallback ───────────────
             ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-              child: Image.asset(p.imageUrl, height: 140, width: double.infinity, fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(height: 140, color: kBg,
-                  child: const Icon(Icons.image, size: 50, color: kOrange)))),
-            if (p.discountPercent != null)
-              Positioned(top: 10, left: 10,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(16)),
+              child: p.isNetworkImage
+                  ? Image.network(
+                      p.imageUrl,
+                      height: 140,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      loadingBuilder: (_, child, progress) {
+                        if (progress == null) return child;
+                        return Container(
+                          height: 140,
+                          color: kBg,
+                          child: const Center(
+                            child: CircularProgressIndicator(
+                                color: kOrange, strokeWidth: 2)),
+                        );
+                      },
+                      errorBuilder: (_, _, _) => Container(
+                        height: 140,
+                        color: kBg,
+                        child: const Icon(Icons.image, size: 50, color: kOrange),
+                      ),
+                    )
+                  : Image.asset(
+                      p.imageUrl,
+                      height: 140,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        height: 140,
+                        color: kBg,
+                        child: const Icon(Icons.image, size: 50, color: kOrange),
+                      ),
+                    ),
+            ),
+            if (p.discountPercent != null && p.discountPercent! > 0)
+              Positioned(
+                top: 10, left: 10,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(color: kOrange, borderRadius: BorderRadius.circular(8)),
+                  decoration: BoxDecoration(
+                    color: kOrange,
+                    borderRadius: BorderRadius.circular(8)),
                   child: Text('-${p.discountPercent}%',
-                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)))),
-            Positioned(top: 8, right: 8,
+                    style: const TextStyle(
+                      color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)))),
+            // ── Exercise 2: Favorite toggle ─────────────────────────────────
+            Positioned(
+              top: 8, right: 8,
               child: GestureDetector(
-                onTap: () { fav.toggleFavorite(p); _favSnack(context, fav.isFavorite(p)); },
+                onTap: () {
+                  fav.toggleFavorite(p);
+                  _favSnack(context, fav.isFavorite(p));
+                },
                 child: Container(
                   padding: const EdgeInsets.all(5),
                   decoration: BoxDecoration(
@@ -259,27 +415,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     shape: BoxShape.circle),
                   child: Icon(
                     isFav ? Icons.favorite : Icons.favorite_border,
-                    color: isFav ? kOrange : kNavy, size: 18)))),
+                    color: isFav ? kOrange : kNavy,
+                    size: 18)))),
           ]),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(p.name,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: kNavy),
+                style: const TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.bold, color: kNavy),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 3),
               Text(p.category,
-                style: TextStyle(color: kNavy.withValues(alpha: 0.45), fontSize: 11)),
+                style: TextStyle(
+                  color: kNavy.withValues(alpha: 0.45), fontSize: 11)),
               const SizedBox(height: 6),
               Row(children: [
                 Text('\$${p.price.toStringAsFixed(2)}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: kNavy)),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold, fontSize: 15, color: kNavy)),
                 if (p.oldPrice != null) ...[
                   const SizedBox(width: 6),
                   Text('\$${p.oldPrice!.toStringAsFixed(0)}',
                     style: TextStyle(
                       decoration: TextDecoration.lineThrough,
-                      color: kOrange.withValues(alpha: 0.6), fontSize: 11)),
+                      color: kOrange.withValues(alpha: 0.6),
+                      fontSize: 11)),
                 ],
               ]),
             ]),
@@ -290,14 +451,21 @@ class _HomeScreenState extends State<HomeScreen> {
             child: SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () { cart.addToCart(p); _cartSnack(context); },
-                icon: const Icon(Icons.add_shopping_cart, size: 13, color: Colors.white),
+                onPressed: () {
+                  cart.addToCart(p);
+                  _cartSnack(context);
+                },
+                icon: const Icon(Icons.add_shopping_cart,
+                  size: 13, color: Colors.white),
                 label: const Text('Add to Cart',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
+                  style: TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.bold,
+                    color: Colors.white)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: kNavy,
                   padding: const EdgeInsets.symmetric(vertical: 9),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
                   elevation: 0,
                 ),
               ),
@@ -308,8 +476,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ── Bottom Sheet ────────────────────────────────────────────────────────────
-  void _showSheet(BuildContext context, String title, List<Product> products) {
+  // ── Bottom Sheet ─────────────────────────────────────────────────────────────
+  void _showSheet(
+      BuildContext context, String title, List<Product> products) {
     final cart = Provider.of<CartProvider>(context, listen: false);
     final fav  = Provider.of<FavoriteProvider>(context, listen: false);
     showModalBottomSheet(
@@ -319,14 +488,22 @@ class _HomeScreenState extends State<HomeScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.7, minChildSize: 0.5, maxChildSize: 0.92, expand: false,
+        initialChildSize: 0.7,
+        minChildSize: 0.5,
+        maxChildSize: 0.92,
+        expand: false,
         builder: (_, ctrl) => Column(children: [
-          Container(margin: const EdgeInsets.symmetric(vertical: 12), width: 40, height: 4,
-            decoration: BoxDecoration(color: kOrange, borderRadius: BorderRadius.circular(2))),
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 12),
+            width: 40, height: 4,
+            decoration: BoxDecoration(
+              color: kOrange, borderRadius: BorderRadius.circular(2))),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             child: Row(children: [
-              Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: kNavy)),
+              Text(title,
+                style: const TextStyle(
+                  fontSize: 20, fontWeight: FontWeight.bold, color: kNavy)),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -334,13 +511,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: kNavy.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(12)),
                 child: Text('${products.length} items',
-                  style: TextStyle(color: kNavy.withValues(alpha: 0.7), fontSize: 12))),
+                  style: TextStyle(
+                    color: kNavy.withValues(alpha: 0.7), fontSize: 12))),
             ]),
           ),
           Divider(color: kNavy.withValues(alpha: 0.1), height: 1),
           Expanded(
             child: ListView.builder(
-              controller: ctrl, itemCount: products.length,
+              controller: ctrl,
+              itemCount: products.length,
               padding: const EdgeInsets.symmetric(vertical: 8),
               itemBuilder: (ctx, i) {
                 final p = products[i];
@@ -348,39 +527,74 @@ class _HomeScreenState extends State<HomeScreen> {
                   onTap: () {
                     Navigator.pop(ctx);
                     Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p)));
+                      MaterialPageRoute(
+                        builder: (_) => ProductDetailScreen(product: p)));
                   },
                   child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 6),
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: Colors.white,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
-                      boxShadow: [BoxShadow(color: kNavy.withValues(alpha: 0.06), blurRadius: 6)]),
+                      boxShadow: [
+                        BoxShadow(
+                          color: kNavy.withValues(alpha: 0.06),
+                          blurRadius: 6)
+                      ]),
                     child: Row(children: [
-                      ClipRRect(borderRadius: BorderRadius.circular(10),
-                        child: Image.asset(p.imageUrl, width: 64, height: 64, fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(width: 64, height: 64,
-                            color: kBg, child: const Icon(Icons.image, size: 28, color: kOrange)))),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: p.isNetworkImage
+                            ? Image.network(p.imageUrl,
+                                width: 64, height: 64, fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Container(
+                                  width: 64, height: 64, color: kBg,
+                                  child: const Icon(Icons.image, size: 28, color: kOrange)))
+                            : Image.asset(p.imageUrl,
+                                width: 64, height: 64, fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Container(
+                                  width: 64, height: 64, color: kBg,
+                                  child: const Icon(Icons.image, size: 28, color: kOrange))),
+                      ),
                       const SizedBox(width: 12),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold, color: kNavy)),
-                        Text(p.category,
-                          style: TextStyle(color: kNavy.withValues(alpha: 0.5), fontSize: 12)),
-                        Text('\$${p.price.toStringAsFixed(2)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: kNavy, fontSize: 13)),
-                      ])),
-                      IconButton(
-                        icon: Icon(fav.isFavorite(p) ? Icons.favorite : Icons.favorite_border,
-                          color: fav.isFavorite(p) ? kOrange : kNavy),
-                        onPressed: () => fav.toggleFavorite(p)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(p.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold, color: kNavy)),
+                            Text(p.category,
+                              style: TextStyle(
+                                color: kNavy.withValues(alpha: 0.5),
+                                fontSize: 12)),
+                            Text('\$${p.price.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: kNavy, fontSize: 13)),
+                          ])),
+                      // ── Exercise 2: favorite toggle in sheet ────────────
+                      StatefulBuilder(
+                        builder: (_, setS) => IconButton(
+                          icon: Icon(
+                            fav.isFavorite(p)
+                              ? Icons.favorite
+                              : Icons.favorite_border,
+                            color: fav.isFavorite(p) ? kOrange : kNavy),
+                          onPressed: () {
+                            fav.toggleFavorite(p);
+                            setS(() {});
+                          })),
                       IconButton(
                         icon: const Icon(Icons.add_circle, color: kOrange),
                         onPressed: () {
                           cart.addToCart(p);
-                          ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-                            content: Text('Added to cart'),
-                            duration: Duration(milliseconds: 800),
-                            behavior: SnackBarBehavior.floating));
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                              content: Text('Added to cart'),
+                              duration: Duration(milliseconds: 800),
+                              behavior: SnackBarBehavior.floating));
                         }),
                     ]),
                   ),
@@ -396,10 +610,12 @@ class _HomeScreenState extends State<HomeScreen> {
   void _favSnack(BuildContext ctx, bool added) =>
     ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
       content: Text(added ? 'Added to favorites' : 'Removed from favorites'),
-      duration: const Duration(seconds: 1), behavior: SnackBarBehavior.floating));
+      duration: const Duration(seconds: 1),
+      behavior: SnackBarBehavior.floating));
 
   void _cartSnack(BuildContext ctx) =>
     ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
       content: Text('Added to cart'),
-      duration: Duration(seconds: 1), behavior: SnackBarBehavior.floating));
+      duration: Duration(seconds: 1),
+      behavior: SnackBarBehavior.floating));
 }

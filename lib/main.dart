@@ -7,19 +7,33 @@ import 'screens/category_screen.dart';
 import 'screens/favorite_screen.dart';
 import 'screens/cart_screen.dart';
 
-void main() {
-  runApp(const MyApp());
+/// ── Exercise 2: App Startup ─────────────────────────────────────────────────
+///
+/// [main] is made async so we can await [FavoriteProvider.loadFavorites()]
+/// before the first frame is rendered. This ensures previously favourited
+/// items already show the active heart icon when the app opens.
+Future<void> main() async {
+  // Required before any async work in main().
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Pre-load favorites from disk so the UI is in sync on first build.
+  final favoriteProvider = FavoriteProvider();
+  await favoriteProvider.loadFavorites();
+
+  runApp(MyApp(favoriteProvider: favoriteProvider));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final FavoriteProvider favoriteProvider;
+  const MyApp({super.key, required this.favoriteProvider});
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => CartProvider()),
-        ChangeNotifierProvider(create: (_) => FavoriteProvider()),
+        // Reuse the pre-loaded provider instance instead of creating a new one.
+        ChangeNotifierProvider.value(value: favoriteProvider),
       ],
       child: MaterialApp(
         title: 'ElectroMart',
