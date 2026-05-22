@@ -38,6 +38,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Currently selected category key
   String _selectedCategory = 'All';
+  late Stream<List<Product>> _productsStream;
+
+  // ── Lifecycle ───────────────────────────────────────────────────────────────
+  
+  @override
+  void initState() {
+    super.initState();
+    _productsStream = _service.getProductsStream(_selectedCategory);
+  }
+
+  void _onCategoryChanged(String key) {
+    if (_selectedCategory == key) return;
+    setState(() {
+      _selectedCategory = key;
+      _productsStream = _service.getProductsStream(key);
+    });
+  }
 
   // ── Build ───────────────────────────────────────────────────────────────────
 
@@ -49,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: kBg,
       body: StreamBuilder<List<Product>>(
-        stream: _service.getProductsStream(_selectedCategory),
+        stream: _productsStream,
         builder: (context, snapshot) {
           final isLoading = snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData;
           final products = snapshot.data ?? [];
@@ -189,9 +206,7 @@ class _HomeScreenState extends State<HomeScreen> {
           final sel  = _selectedCategory == key;
 
           return GestureDetector(
-            onTap: () {
-              if (!sel) setState(() => _selectedCategory = key);
-            },
+            onTap: () => _onCategoryChanged(key),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -337,8 +352,9 @@ class _HomeScreenState extends State<HomeScreen> {
               top: 8, right: 8,
               child: GestureDetector(
                 onTap: () {
+                  final wasFav = fav.isFavorite(p);
                   fav.toggleFavorite(p);
-                  _favSnack(context, fav.isFavorite(p));
+                  _favSnack(context, !wasFav);
                 },
                 child: Container(
                   padding: const EdgeInsets.all(5),

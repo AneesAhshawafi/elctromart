@@ -21,6 +21,23 @@ class _CategoryScreenState extends State<CategoryScreen> {
 
   // ── State ───────────────────────────────────────────────────────────────────
   String _selectedKey  = 'Smartphones'; // matches productEndpoints keys
+  late Stream<List<Product>> _productsStream;
+
+  // ── Lifecycle ───────────────────────────────────────────────────────────────
+  
+  @override
+  void initState() {
+    super.initState();
+    _productsStream = _service.getProductsStream(_selectedKey);
+  }
+
+  void _onCategoryChanged(String key) {
+    if (_selectedKey == key) return;
+    setState(() {
+      _selectedKey = key;
+      _productsStream = _service.getProductsStream(key);
+    });
+  }
 
   // ── Category tab configuration ───────────────────────────────────────────────
   //
@@ -71,7 +88,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
           // ── Product list / loading indicator ─────────────────────────────
           Expanded(
             child: StreamBuilder<List<Product>>(
-              stream: _service.getProductsStream(_selectedKey),
+              stream: _productsStream,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator(color: kOrange));
@@ -133,9 +150,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
           children: _categories.map((cat) {
             final sel = _selectedKey == cat['key'];
             return GestureDetector(
-              onTap: () {
-                if (!sel) setState(() => _selectedKey = cat['key'] as String);
-              },
+              onTap: () => _onCategoryChanged(cat['key'] as String),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 margin: const EdgeInsets.only(right: 10),
@@ -322,9 +337,10 @@ class _CategoryScreenState extends State<CategoryScreen> {
                     : Icons.favorite_border,
                 color: fav.isFavorite(p) ? kOrange : kNavy),
               onPressed: () {
+                final wasFav = fav.isFavorite(p);
                 fav.toggleFavorite(p);
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content: Text(fav.isFavorite(p)
+                  content: Text(!wasFav
                       ? 'Added to favorites'
                       : 'Removed from favorites'),
                   duration: const Duration(milliseconds: 700),
