@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 /// Product model – supports both local (asset) and remote (network) images.
 ///
 /// DummyJSON field mapping:
@@ -122,5 +124,39 @@ class Product {
       return ((oldPrice! - price) / oldPrice! * 100).roundToDouble();
     }
     return discountPercent?.toDouble() ?? 0;
+  }
+
+  // ── Exercise 2: Firestore serialization ────────────────────────────────────
+
+  /// Creates a [Product] from a Firestore [DocumentSnapshot].
+  factory Product.fromDoc(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>? ?? {};
+    return Product(
+      id: doc.id,
+      name: data['name'] as String? ?? 'Unknown',
+      category: data['category'] as String? ?? '',
+      description: data['description'] as String? ?? '',
+      price: (data['price'] as num?)?.toDouble() ?? 0.0,
+      oldPrice: data['oldPrice'] != null
+          ? (data['oldPrice'] as num).toDouble()
+          : null,
+      imageUrl: data['imageUrl'] as String? ?? '',
+      discountPercent: data['discountPercent'] as int?,
+      timeLeft: data['timeLeft'] as String?,
+    );
+  }
+
+  /// Converts the [Product] into a Firestore-friendly Map.
+  Map<String, dynamic> toMap() {
+    return {
+      'name': name,
+      'category': category,
+      'description': description,
+      'price': price,
+      'oldPrice': oldPrice,
+      'imageUrl': imageUrl,
+      'discountPercent': discountPercent,
+      'timeLeft': timeLeft,
+    };
   }
 }

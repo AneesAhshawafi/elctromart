@@ -1,7 +1,7 @@
-// ignore_for_file: use_build_context_synchronously
-
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../providers/cart_provider.dart';
 import '../providers/favorite_provider.dart';
 import '../models/product_model.dart';
@@ -35,6 +35,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   // ── State ───────────────────────────────────────────────────────────────────
   final ProductService _service = ProductService();
+  StreamSubscription<QuerySnapshot>? _productsSubscription;
 
   /// All products fetched for the current category.
   List<Product> _featured   = [];
@@ -44,6 +45,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Exercise 3: true when data came from local cache (no internet).
   bool _isOffline = false;
+  Timer? _offlineTimer;
 
   /// Currently selected category key (matches [productEndpoints] keys).
   String _selectedCategory = 'All';
@@ -53,35 +55,87 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadProducts('All');
+    // Seed standard products if collection is empty
+    _service.seedDatabaseIfEmpty();
+    _listenToProducts('All');
   }
 
-  /// ── Exercise 1 + 3: Fetch products from API (with offline fallback) ────────
-  Future<void> _loadProducts(String categoryKey) async {
+  @override
+  void dispose() {
+    _productsSubscription?.cancel();
+    _offlineTimer?.cancel();
+    super.dispose();
+  }
+
+  /// ── Exercise 2 + 3: Listen to Firestore real-time snapshots with offline fallback ──
+  void _listenToProducts(String categoryKey) {
+    _productsSubscription?.cancel();
+    _offlineTimer?.cancel();
+    _offlineTimer = null;
+
+    Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection('products');
+    if (categoryKey != 'All') {
+      // Map category label to Firestore category value
+      String categoryValue = 'smartphones';
+      if (categoryKey == 'Laptops') {
+        categoryValue = 'laptops';
+      } else if (categoryKey == 'Accessories') {
+        categoryValue = 'mobile-accessories';
+      }
+      query = query.where('category', isEqualTo: categoryValue);
+    }
+
     setState(() {
       _isLoading = true;
       _isOffline = false;
     });
 
-    final url = productEndpoints[categoryKey] ?? productEndpoints['All']!;
-    final result = await _service.fetchProducts(url);
+    _productsSubscription = query.snapshots(includeMetadataChanges: true).listen((snapshot) {
+      if (!mounted) return;
 
-    if (!mounted) return;
+      final products = snapshot.docs.map((doc) => Product.fromDoc(doc)).toList();
 
-    // Split results into "Featured" (first 4) and "Best Sellers" (next 4).
-    final products = result.products;
-    setState(() {
-      _featured    = products.take(4).toList();
-      _bestSellers = products.length > 4 ? products.skip(4).take(4).toList() : [];
-      _isLoading   = false;
-      _isOffline   = result.isOffline;
-      _selectedCategory = categoryKey;
+      // Shuffle products if category is "All" to make it mixed and dynamic
+      if (categoryKey == 'All') {
+        products.shuffle();
+      }
+
+      setState(() {
+        _featured = products.take(4).toList();
+        _bestSellers = products.length > 4 ? products.skip(4).take(4).toList() : [];
+        _isLoading = false;
+        _selectedCategory = categoryKey;
+      });
+
+      if (snapshot.metadata.isFromCache) {
+        // If data is from cache, set a timer to declare offline if server doesn't respond
+        _offlineTimer ??= Timer(const Duration(seconds: 1), () {
+          if (mounted) {
+            setState(() {
+              _isOffline = true;
+            });
+            _showOfflineSnack();
+          }
+        });
+      } else {
+        // Server responded! Cancel any offline warning.
+        _offlineTimer?.cancel();
+        _offlineTimer = null;
+        if (_isOffline) {
+          setState(() {
+            _isOffline = false;
+          });
+          _showOnlineSnack();
+        }
+      }
+    }, onError: (error) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+      // ignore: avoid_print
+      print('[HomeScreen] Error listening to products: $error');
     });
-
-    // Exercise 3: show offline snackbar if data came from cache.
-    if (result.isOffline && mounted) {
-      _showOfflineSnack();
-    }
   }
 
   // ── Build ───────────────────────────────────────────────────────────────────
@@ -168,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       actions: [
         TextButton(
-          onPressed: () => _loadProducts(_selectedCategory),
+          onPressed: () => _listenToProducts(_selectedCategory),
           child: const Text('Retry',
               style: TextStyle(color: kOrange, fontWeight: FontWeight.bold)),
         ),
@@ -187,6 +241,21 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: Color(0xFF7B3A00),
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: 3),
+      ),
+    );
+  }
+
+  void _showOnlineSnack() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(children: [
+          Icon(Icons.wifi, color: Colors.white, size: 16),
+          SizedBox(width: 8),
+          Text('Back online – connected to server'),
+        ]),
+        backgroundColor: Colors.green,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
       ),
     );
   }
@@ -269,7 +338,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
           return GestureDetector(
             onTap: () {
-              if (!sel) _loadProducts(key);
+              if (!sel) _listenToProducts(key);
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),

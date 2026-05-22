@@ -1,11 +1,10 @@
-// ignore_for_file: use_build_context_synchronously
-
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../providers/cart_provider.dart';
 import '../providers/favorite_provider.dart';
 import '../models/product_model.dart';
-import '../services/product_service.dart';
 import 'product_detail_screen.dart';
 import 'home_screen.dart'; // kBg, kOrange, kNavy, kNavyL
 
@@ -16,16 +15,15 @@ class CategoryScreen extends StatefulWidget {
 }
 
 class _CategoryScreenState extends State<CategoryScreen> {
-  // ── Service ─────────────────────────────────────────────────────────────────
-  final ProductService _service = ProductService();
-
   // ── State ───────────────────────────────────────────────────────────────────
   String _selectedKey  = 'Smartphones'; // matches productEndpoints keys
   List<Product> _products = [];
   bool _isLoading = true;
+  StreamSubscription<QuerySnapshot>? _categorySubscription;
 
   /// Exercise 3: true when data came from cache.
   bool _isOffline = false;
+  Timer? _offlineTimer;
 
   // ── Category tab configuration ───────────────────────────────────────────────
   //
@@ -60,43 +58,109 @@ class _CategoryScreenState extends State<CategoryScreen> {
   @override
   void initState() {
     super.initState();
-    _loadCategory(_selectedKey);
+    _listenToCategory(_selectedKey);
   }
 
-  /// ── Exercise 1 + 3: Fetch category products (with offline fallback) ─────────
-  Future<void> _loadCategory(String key) async {
+  @override
+  void dispose() {
+    _categorySubscription?.cancel();
+    _offlineTimer?.cancel();
+    super.dispose();
+  }
+
+  /// ── Exercise 2 + 3: Listen to category products via Firestore snapshots ──
+  void _listenToCategory(String key) {
+    _categorySubscription?.cancel();
+    _offlineTimer?.cancel();
+    _offlineTimer = null;
+
+    // Map tab keys to Firestore category field values
+    String categoryValue = 'smartphones';
+    if (key == 'Laptops') {
+      categoryValue = 'laptops';
+    } else if (key == 'Accessories') {
+      categoryValue = 'mobile-accessories';
+    }
+
     setState(() {
       _isLoading = true;
       _isOffline = false;
     });
 
-    final url = productEndpoints[key] ?? productEndpoints['Smartphones']!;
-    final result = await _service.fetchProducts(url);
+    _categorySubscription = FirebaseFirestore.instance
+        .collection('products')
+        .where('category', isEqualTo: categoryValue)
+        .snapshots(includeMetadataChanges: true)
+        .listen((snapshot) {
+      if (!mounted) return;
 
-    if (!mounted) return;
+      final products = snapshot.docs.map((doc) => Product.fromDoc(doc)).toList();
 
-    setState(() {
-      _products     = result.products;
-      _isLoading    = false;
-      _isOffline    = result.isOffline;
-      _selectedKey  = key;
+      setState(() {
+        _products = products;
+        _isLoading = false;
+        _selectedKey = key;
+      });
+
+      if (snapshot.metadata.isFromCache) {
+        // If data is from cache, set a timer to declare offline if server doesn't respond
+        _offlineTimer ??= Timer(const Duration(seconds: 1), () {
+          if (mounted) {
+            setState(() {
+              _isOffline = true;
+            });
+            _showOfflineSnack();
+          }
+        });
+      } else {
+        // Server responded! Cancel any offline warning.
+        _offlineTimer?.cancel();
+        _offlineTimer = null;
+        if (_isOffline) {
+          setState(() {
+            _isOffline = false;
+          });
+          _showOnlineSnack();
+        }
+      }
+    }, onError: (error) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+      // ignore: avoid_print
+      print('[CategoryScreen] Error listening to category products: $error');
     });
+  }
 
-    // Exercise 3: show offline indicator if loaded from cache.
-    if (result.isOffline && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Row(children: [
-            Icon(Icons.wifi_off, color: Colors.white, size: 16),
-            SizedBox(width: 8),
-            Text('Offline mode – loaded from cache'),
-          ]),
-          backgroundColor: Color(0xFF7B3A00),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 3),
-        ),
-      );
-    }
+  void _showOfflineSnack() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(children: [
+          Icon(Icons.wifi_off, color: Colors.white, size: 16),
+          SizedBox(width: 8),
+          Text('Offline mode – loaded from cache'),
+        ]),
+        backgroundColor: Color(0xFF7B3A00),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 3),
+      ),
+    );
+  }
+
+  void _showOnlineSnack() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(children: [
+          Icon(Icons.wifi, color: Colors.white, size: 16),
+          SizedBox(width: 8),
+          Text('Back online – connected to server'),
+        ]),
+        backgroundColor: Colors.green,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
 
   // ── Build ───────────────────────────────────────────────────────────────────
@@ -149,7 +213,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
       ),
       actions: [
         TextButton(
-          onPressed: () => _loadCategory(_selectedKey),
+          onPressed: () => _listenToCategory(_selectedKey),
           child: const Text('Retry',
             style: TextStyle(color: kOrange, fontWeight: FontWeight.bold)),
         ),
@@ -204,7 +268,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
             final sel = _selectedKey == cat['key'];
             return GestureDetector(
               onTap: () {
-                if (!sel) _loadCategory(cat['key'] as String);
+                if (!sel) _listenToCategory(cat['key'] as String);
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),

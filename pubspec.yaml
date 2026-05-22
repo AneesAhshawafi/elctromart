@@ -15,6 +15,7 @@ dependencies:
   firebase_core: ^3.6.0       # Firebase base SDK
   firebase_auth: ^5.3.1       # Auth – email/password + Google
   google_sign_in: ^6.2.1      # Google OAuth flow
+  cloud_firestore: ^5.6.12
 dev_dependencies:
   flutter_test:
     sdk: flutter

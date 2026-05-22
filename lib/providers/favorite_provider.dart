@@ -1,26 +1,20 @@
 // ignore_for_file: avoid_print
 
-import 'dart:convert';
-import 'dart:io';
-
+import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/product_model.dart';
 
-/// ── Exercise 2: Local Persistence (Favorites) ─────────────────────────────
+/// ── Exercise 3: Personal Favorites with Firebase ─────────────────────────────
 ///
-/// Persists the user's favorite products to a JSON file on device storage.
-///
-/// Storage format (per the exercise requirement – minimal fields only):
-/// ```json
-/// [
-///   {"id": "1", "name": "iPhone", "price": 999.99, "image": "https://..."},
-///   ...
-/// ]
-/// ```
+/// Persists the user's favorite products to Firestore under `users/{userId}/favorites`.
+/// Real-time updates are synchronized via Firestore snapshots().
 class FavoriteProvider extends ChangeNotifier {
   final List<Product> _favorites = [];
+  StreamSubscription<User?>? _authSubscription;
+  StreamSubscription<QuerySnapshot>? _favoritesSubscription;
 
   // ── Public getters ──────────────────────────────────────────────────────────
 
@@ -30,87 +24,164 @@ class FavoriteProvider extends ChangeNotifier {
   bool isFavorite(Product product) =>
       _favorites.any((item) => item.id == product.id);
 
-  // ── File helpers ────────────────────────────────────────────────────────────
+  // ── Constructor: Setup Auth listener ───────────────────────────────────────
 
-  /// Returns the [File] reference for the favorites JSON file.
-  Future<File> get _favFile async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/favorites.json');
+  FavoriteProvider() {
+    // When the app starts and whenever auth state changes, automatically load/sync favorites
+    _authSubscription = FirebaseAuth.instance.authStateChanges().listen((User? user) {
+      if (user != null && user.emailVerified) {
+        _listenToFavorites(user.uid);
+      } else {
+        _cancelFavoritesSubscription();
+        _favorites.clear();
+        notifyListeners();
+      }
+    });
   }
 
-  // ── App startup: load from file ────────────────────────────────────────────
+  // ── App startup: load from Firebase ────────────────────────────────────────
 
-  /// Reads the favorites file and populates [_favorites].
-  ///
-  /// Called once from [main()] before [runApp] so the first build already
-  /// shows the correct heart-icon state (Exercise 2 – App Startup requirement).
+  /// Backward compatibility with main.dart startup wait logic.
+  /// Firestore real-time sync is handled reactively by the auth listener above.
   Future<void> loadFavorites() async {
-    try {
-      final file = await _favFile;
-
-      // ── Exercise 2 error handling: file missing on first launch ───────────
-      if (!await file.exists()) {
-        print('[FavoriteProvider] favorites.json not found – first launch.');
-        return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null && user.emailVerified) {
+      // Fetch once immediately to ensure the first frame is seeded if possible
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .collection('favorites')
+            .get();
+        
+        _favorites.clear();
+        for (var doc in snap.docs) {
+          _favorites.add(Product.fromFavJson(doc.data()));
+        }
+        notifyListeners();
+        print('[FavoriteProvider] Pre-loaded ${snap.docs.length} favorites at startup.');
+      } catch (e) {
+        print('[FavoriteProvider] Error pre-loading favorites: $e');
       }
-
-      final content = await file.readAsString();
-      final List<dynamic> rawList = jsonDecode(content) as List<dynamic>;
-
-      _favorites.clear();
-      for (final item in rawList) {
-        _favorites.add(
-            Product.fromFavJson(item as Map<String, dynamic>));
-      }
-
-      print('[FavoriteProvider] Loaded ${_favorites.length} favorites.');
-      notifyListeners();
-    } on FileSystemException catch (e) {
-      // ── Exercise 2 error handling: graceful FileSystemException ───────────
-      print('[FavoriteProvider] FileSystemException loading favorites: $e');
-    } catch (e) {
-      print('[FavoriteProvider] Error loading favorites: $e');
     }
+  }
+
+  // ── Real-time snapshots syncing ────────────────────────────────────────────
+
+  void _listenToFavorites(String userId) {
+    _cancelFavoritesSubscription();
+
+    _favoritesSubscription = FirebaseFirestore.instance
+        .collection('users')
+        .doc(userId)
+        .collection('favorites')
+        .snapshots()
+        .listen(
+      (snapshot) {
+        _favorites.clear();
+        for (var doc in snapshot.docs) {
+          _favorites.add(Product.fromFavJson(doc.data()));
+        }
+        print('[FavoriteProvider] Real-time sync: ${_favorites.length} favorites loaded.');
+        notifyListeners();
+      },
+      onError: (error) {
+        print('[FavoriteProvider] Real-time sync error: $error');
+      },
+    );
+  }
+
+  void _cancelFavoritesSubscription() {
+    _favoritesSubscription?.cancel();
+    _favoritesSubscription = null;
   }
 
   // ── Toggle favorite ────────────────────────────────────────────────────────
 
-  /// Adds or removes [product] from favorites, then persists to disk.
-  void toggleFavorite(Product product) {
-    if (isFavorite(product)) {
-      _favorites.removeWhere((item) => item.id == product.id);
-    } else {
-      _favorites.add(product);
+  /// Adds or removes [product] from Firestore, utilizing set(), update(), and delete().
+  Future<void> toggleFavorite(Product product) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      print('[FavoriteProvider] Warning: Toggle favorite called while not logged in.');
+      return;
     }
-    notifyListeners();
-    _saveFavorites(); // fire-and-forget
-  }
 
-  /// Removes the product with [productId] from favorites, then persists.
-  void removeFromFavorites(String productId) {
-    _favorites.removeWhere((item) => item.id == productId);
-    notifyListeners();
-    _saveFavorites(); // fire-and-forget
-  }
+    final favDocRef = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('favorites')
+        .doc(product.id);
 
-  // ── Persist to file ────────────────────────────────────────────────────────
+    final userDocRef = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid);
 
-  /// Writes only {id, name, price, image} for each favorite to disk.
-  ///
-  /// Exercise 2 requirement: "Do not save the entire API response."
-  Future<void> _saveFavorites() async {
     try {
-      final file = await _favFile;
+      if (isFavorite(product)) {
+        // Remove from favorites collection
+        await favDocRef.delete();
 
-      // Serialize only the 4 required minimal fields.
-      final data = _favorites.map((p) => p.toFavJson()).toList();
-      await file.writeAsString(jsonEncode(data));
+        // Update user metadata using update()
+        await userDocRef.update({
+          'lastUpdated': FieldValue.serverTimestamp(),
+          'favoritesCount': FieldValue.increment(-1),
+        });
+        print('[FavoriteProvider] Removed product ${product.id} from Firestore.');
+      } else {
+        // Add to favorites collection using set() with minimal favorites JSON format
+        await favDocRef.set(product.toFavJson());
 
-      print('[FavoriteProvider] Saved ${_favorites.length} favorites to disk.');
-    } on FileSystemException catch (e) {
-      print('[FavoriteProvider] FileSystemException saving favorites: $e');
+        // Ensure user document exists using set(merge: true)
+        await userDocRef.set({
+          'userId': user.uid,
+          'email': user.email,
+        }, SetOptions(merge: true));
+
+        // Update user metadata using update()
+        await userDocRef.update({
+          'lastUpdated': FieldValue.serverTimestamp(),
+          'favoritesCount': FieldValue.increment(1),
+        });
+        print('[FavoriteProvider] Saved product ${product.id} to Firestore.');
+      }
     } catch (e) {
-      print('[FavoriteProvider] Error saving favorites: $e');
+      print('[FavoriteProvider] Error toggling favorite in Firestore: $e');
     }
+  }
+
+  /// Removes the product with [productId] from Firestore favorites.
+  Future<void> removeFromFavorites(String productId) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final favDocRef = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('favorites')
+        .doc(productId);
+
+    final userDocRef = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid);
+
+    try {
+      await favDocRef.delete();
+      await userDocRef.update({
+        'lastUpdated': FieldValue.serverTimestamp(),
+        'favoritesCount': FieldValue.increment(-1),
+      });
+      print('[FavoriteProvider] Removed product $productId from Firestore via remove.');
+    } catch (e) {
+      print('[FavoriteProvider] Error removing favorite from Firestore: $e');
+    }
+  }
+
+  // ── Clean up ───────────────────────────────────────────────────────────────
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    _cancelFavoritesSubscription();
+    super.dispose();
   }
 }

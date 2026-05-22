@@ -1,244 +1,163 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
-import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
-
-import '../models/product_model.dart';
-
-// ── Exercise 1: API endpoint constants ────────────────────────────────────────
-
-const String _baseUrl = 'https://dummyjson.com/products';
-
-/// The three strictly-electronics category endpoints fetched in parallel
-/// when the user selects "All". This avoids the base /products endpoint
-/// which returns unrelated categories (beauty, groceries, etc.).
-const List<String> _electronicsUrls = [
-  '$_baseUrl/category/smartphones',
-  '$_baseUrl/category/laptops',
-  '$_baseUrl/category/mobile-accessories',
-];
-
-/// Internal sentinel value stored in [productEndpoints] for the "All" key.
-/// [fetchProducts] detects this value and branches to [_fetchAllElectronics].
-const String _allSentinel = '__all__';
-
-/// Named endpoint map used by the Home and Category screens.
-///
-/// Key   = human-readable category label shown in the UI.
-/// Value = URL to query, or [_allSentinel] for the parallel-fetch path.
-const Map<String, String> productEndpoints = {
-  'All':         _allSentinel,                           // → parallel fetch
-  'Smartphones': '$_baseUrl/category/smartphones',
-  'Laptops':     '$_baseUrl/category/laptops',
-  'Accessories': '$_baseUrl/category/mobile-accessories',
-};
-
-// ── Result wrapper ─────────────────────────────────────────────────────────────
-
-/// Encapsulates the result of a product fetch so callers can react to
-/// offline mode without throwing exceptions up the widget tree.
-class ProductFetchResult {
-  final List<Product> products;
-
-  /// True when the data was loaded from local cache (no internet).
-  final bool isOffline;
-
-  const ProductFetchResult({required this.products, this.isOffline = false});
-}
-
-// ── Service ────────────────────────────────────────────────────────────────────
-
-/// Handles all product-related network requests and local caching.
-///
-/// Exercise 1 – Fetches products from DummyJSON API.
-/// Exercise 3 – Caches successful responses; falls back to cache on failure.
+/// Service that handles Firestore products seeding.
+/// All query operations are done directly in the widgets via snapshots().
 class ProductService {
-  // Duration after which an HTTP request is considered timed out.
-  static const _timeout = Duration(seconds: 10);
-
-  // ── Public API ──────────────────────────────────────────────────────────────
-
-  /// Fetches products from [url] (or all electronics in parallel if [url]
-  /// equals [_allSentinel]).
-  ///
-  /// On success  → saves to cache; returns [ProductFetchResult.isOffline]=false.
-  /// On failure  → reads the matching cache file; isOffline=true.
-  Future<ProductFetchResult> fetchProducts(String url) async {
-    // ── Branch: "All" uses parallel fetch instead of a single URL ────────────
-    if (url == _allSentinel) {
-      return _fetchAllElectronics();
-    }
-
-    // ── Single-category fetch ─────────────────────────────────────────────────
-    final cacheKey = _urlToCacheKey(url);
-
-    try {
-      // ── Exercise 1: HTTP GET with timeout ────────────────────────────────
-      final response = await http.get(Uri.parse(url)).timeout(_timeout);
-
-      if (response.statusCode != 200) {
-        throw HttpException('HTTP ${response.statusCode}', uri: Uri.parse(url));
-      }
-
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
-      final rawList = body['products'] as List<dynamic>;
-      final products = rawList
-          .map((e) => Product.fromJson(e as Map<String, dynamic>))
-          .toList();
-
-      // ── Exercise 3: Save to cache on success ─────────────────────────────
-      await _saveToCache(cacheKey, products);
-
-      return ProductFetchResult(products: products, isOffline: false);
-    } on SocketException catch (e) {
-      debugLog('SocketException: $e – falling back to cache ($cacheKey)');
-      return _loadFromCache(cacheKey);
-    } on TimeoutException catch (e) {
-      debugLog('TimeoutException: $e – falling back to cache ($cacheKey)');
-      return _loadFromCache(cacheKey);
-    } on HttpException catch (e) {
-      debugLog('HttpException: $e – falling back to cache ($cacheKey)');
-      return _loadFromCache(cacheKey);
-    } catch (e) {
-      debugLog('Unknown error: $e – falling back to cache ($cacheKey)');
-      return _loadFromCache(cacheKey);
-    }
-  }
-
-  // ── Parallel "All Electronics" fetch ──────────────────────────────────────
-
-  /// Fires GET requests for all 3 electronics categories **simultaneously**
-  /// using [Future.wait], then merges and shuffles the results.
-  ///
-  /// If any / all requests fail, falls back to `cached_all.json`.
-  Future<ProductFetchResult> _fetchAllElectronics() async {
-    const cacheKey = 'cached_all.json';
-
-    try {
-      debugLog('Parallel fetch: firing ${_electronicsUrls.length} requests...');
-
-      // ── Future.wait fires all 3 HTTP calls at the same time ───────────────
-      final responses = await Future.wait(
-        _electronicsUrls.map(
-          (url) => http.get(Uri.parse(url)).timeout(_timeout),
-        ),
-      );
-
-      // ── Validate & parse each response ───────────────────────────────────
-      final merged = <Product>[];
-
-      for (int i = 0; i < responses.length; i++) {
-        final res = responses[i];
-        if (res.statusCode != 200) {
-          debugLog('Warning: ${_electronicsUrls[i]} returned ${res.statusCode}');
-          continue; // skip this category, still use the others
-        }
-
-        final body = jsonDecode(res.body) as Map<String, dynamic>;
-        final rawList = body['products'] as List<dynamic>;
-        merged.addAll(
-          rawList.map((e) => Product.fromJson(e as Map<String, dynamic>)),
-        );
-      }
-
-      if (merged.isEmpty) {
-        // All 3 responses were non-200 – fall back to cache.
-        debugLog('All parallel responses failed – falling back to cache.');
-        return _loadFromCache(cacheKey);
-      }
-
-      // ── Shuffle so the Home Screen looks mixed & dynamic ─────────────────
-      merged.shuffle();
-
-      debugLog(
-          'Parallel fetch complete: ${merged.length} products merged & shuffled.');
-
-      // ── Exercise 3: Save merged list to cache ────────────────────────────
-      await _saveToCache(cacheKey, merged);
-
-      return ProductFetchResult(products: merged, isOffline: false);
-    } on SocketException catch (e) {
-      debugLog('SocketException (parallel): $e – falling back to cache.');
-      return _loadFromCache(cacheKey);
-    } on TimeoutException catch (e) {
-      debugLog('TimeoutException (parallel): $e – falling back to cache.');
-      return _loadFromCache(cacheKey);
-    } catch (e) {
-      debugLog('Error in parallel fetch: $e – falling back to cache.');
-      return _loadFromCache(cacheKey);
-    }
-  }
-
-  // ── Private helpers ─────────────────────────────────────────────────────────
-
-  /// Converts a URL into a valid filename for the cache, e.g.:
-  ///   https://dummyjson.com/products/category/smartphones  →  cached_smartphones.json
-  String _urlToCacheKey(String url) {
-    // Use the last path segment (or 'all' for the root endpoint).
-    final uri = Uri.parse(url);
-    final segments = uri.pathSegments;
-    final last = segments.isNotEmpty ? segments.last : 'all';
-    // 'products' with no further path = the 'all' endpoint.
-    final name = last == 'products' ? 'all' : last;
-    return 'cached_$name.json';
-  }
-
-  /// Returns the app's documents directory [File] for [filename].
-  Future<File> _cacheFile(String filename) async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$filename');
-  }
-
-  /// ── Exercise 3: Save products list to local JSON file ─────────────────────
-  Future<void> _saveToCache(String cacheKey, List<Product> products) async {
-    try {
-      final file = await _cacheFile(cacheKey);
-      final json = jsonEncode(products.map((p) => p.toCacheJson()).toList());
-      await file.writeAsString(json);
-      debugLog('Cache saved → $cacheKey (${products.length} items)');
-    } catch (e) {
-      // Cache write failure is non-fatal; log and continue.
-      debugLog('Cache write failed: $e');
-    }
-  }
-
-  /// ── Exercise 3: Load products from cache file ─────────────────────────────
-  Future<ProductFetchResult> _loadFromCache(String cacheKey) async {
-    try {
-      final file = await _cacheFile(cacheKey);
-
-      if (!await file.exists()) {
-        debugLog('No cache found for $cacheKey – returning empty list');
-        return const ProductFetchResult(products: [], isOffline: true);
-      }
-
-      final content = await file.readAsString();
-      final List<dynamic> rawList = jsonDecode(content) as List<dynamic>;
-      final products = rawList
-          .map((e) => Product.fromCacheJson(e as Map<String, dynamic>))
-          .toList();
-
-      debugLog('Loaded ${products.length} products from cache ($cacheKey)');
-      return ProductFetchResult(products: products, isOffline: true);
-    } on FileSystemException catch (e) {
-      // ── Exercise 2 & 3: Handle missing file gracefully ────────────────────
-      debugLog('FileSystemException reading cache $cacheKey: $e');
-      return const ProductFetchResult(products: [], isOffline: true);
-    } catch (e) {
-      debugLog('Error reading cache $cacheKey: $e');
-      return const ProductFetchResult(products: [], isOffline: true);
-    }
-  }
-
-  /// Simple console logger (replaces [print] so it can be conditionally
-  /// stripped in release builds).
+  // Simple console logger
   void debugLog(String message) {
     assert(() {
       // ignore: avoid_print
       print('[ProductService] $message');
       return true;
     }());
+  }
+
+  /// Seeds the database with high-quality electronic products if the collection is empty.
+  Future<void> seedDatabaseIfEmpty() async {
+    try {
+      final firestore = FirebaseFirestore.instance;
+      final productsCollection = firestore.collection('products');
+
+      // Check if products already exist
+      final snapshot = await productsCollection.limit(1).get();
+      if (snapshot.docs.isNotEmpty) {
+        debugLog('Products collection already has data. Skipping seeder.');
+        return;
+      }
+
+      debugLog('Products collection is empty. Seeding premium products...');
+
+      final List<Map<String, dynamic>> initialProducts = [
+        {
+          'name': 'iPhone 15 Pro Max',
+          'category': 'smartphones',
+          'description': 'Experience the power of titanium, the next-generation A17 Pro chip, and a versatile Pro camera system.',
+          'price': 1199.00,
+          'oldPrice': 1299.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=500&auto=format&fit=crop',
+          'discountPercent': 8,
+          'timeLeft': '2d',
+        },
+        {
+          'name': 'Samsung Galaxy S24 Ultra',
+          'category': 'smartphones',
+          'description': 'Galaxy AI is here. Welcome to the era of mobile AI. With S24 Ultra in your hands, you can unleash whole new levels of creativity.',
+          'price': 1299.00,
+          'oldPrice': 1399.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=500&auto=format&fit=crop',
+          'discountPercent': 7,
+          'timeLeft': '3d',
+        },
+        {
+          'name': 'Google Pixel 8 Pro',
+          'category': 'smartphones',
+          'description': 'The all-pro phone engineered by Google. It has the best of Google AI, the most advanced Pixel Camera ever, and a stunning design.',
+          'price': 999.00,
+          'oldPrice': 1099.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1598327105666-5b89351aff97?w=500&auto=format&fit=crop',
+          'discountPercent': 9,
+          'timeLeft': '1d',
+        },
+        {
+          'name': 'OnePlus 12',
+          'category': 'smartphones',
+          'description': 'Redefined flagship specifications. Boasting Snapdragon 8 Gen 3, 4th Gen Hasselblad Camera System for Mobile, and ultra-fast 100W SUPERVOOC charging.',
+          'price': 799.00,
+          'oldPrice': 899.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=500&auto=format&fit=crop',
+          'discountPercent': 11,
+          'timeLeft': '4d',
+        },
+        {
+          'name': 'MacBook Pro M3 Pro',
+          'category': 'laptops',
+          'description': 'The most advanced chips ever built for a personal computer. M3 Pro brings raw speed, incredible battery life, and a gorgeous Liquid Retina XDR display.',
+          'price': 1999.00,
+          'oldPrice': 2199.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=500&auto=format&fit=crop',
+          'discountPercent': 9,
+          'timeLeft': '5d',
+        },
+        {
+          'name': 'Dell XPS 15 Touch',
+          'category': 'laptops',
+          'description': 'The perfect balance of power and portability. Features a stunning 15.6-inch OLED InfinityEdge display, 13th Gen Intel Core i9, and NVIDIA GeForce RTX graphics.',
+          'price': 1799.00,
+          'oldPrice': 1999.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=500&auto=format&fit=crop',
+          'discountPercent': 10,
+          'timeLeft': '2d',
+        },
+        {
+          'name': 'ASUS ROG Zephyrus G14',
+          'category': 'laptops',
+          'description': 'Dynamic and ready to travel. The groundbreaking ROG Zephyrus G14 is the world\'s most powerful 14-inch Windows 11 gaming laptop.',
+          'price': 1599.00,
+          'oldPrice': 1699.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=500&auto=format&fit=crop',
+          'discountPercent': 6,
+          'timeLeft': '6d',
+        },
+        {
+          'name': 'HP Spectre x360 2-in-1',
+          'category': 'laptops',
+          'description': 'Crafted to turn heads. This convertible laptop features a 360-degree hinge, premium audio, and powerful processing to fit all your creative needs.',
+          'price': 1399.00,
+          'oldPrice': 1499.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1541807084-5c52b6b3adef?w=500&auto=format&fit=crop',
+          'discountPercent': 7,
+          'timeLeft': '12h',
+        },
+        {
+          'name': 'AirPods Pro 2nd Gen',
+          'category': 'mobile-accessories',
+          'description': 'Featuring up to 2x more Active Noise Cancellation, Adaptive Audio, and Personalized Spatial Audio for a truly magical listening experience.',
+          'price': 249.00,
+          'oldPrice': 299.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1588449668365-d15e397f6787?w=500&auto=format&fit=crop',
+          'discountPercent': 17,
+          'timeLeft': '1d',
+        },
+        {
+          'name': 'Sony WH-1000XM5 ANC',
+          'category': 'mobile-accessories',
+          'description': 'Industry-leading noise cancellation. Exceptional sound quality. Superior call quality. Sleek, comfortable design for up to 30 hours of battery life.',
+          'price': 349.00,
+          'oldPrice': 399.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500&auto=format&fit=crop',
+          'discountPercent': 13,
+          'timeLeft': '2d',
+        },
+        {
+          'name': 'Anker 737 Power Bank (24K)',
+          'category': 'mobile-accessories',
+          'description': 'Ultra-high capacity power bank with 140W fast charging. Features a smart digital display to check real-time battery status and charging speeds.',
+          'price': 129.00,
+          'oldPrice': 149.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1609592424109-dd6e8640026e?w=500&auto=format&fit=crop',
+          'discountPercent': 13,
+          'timeLeft': '3d',
+        },
+        {
+          'name': 'Samsung Galaxy Watch 6',
+          'category': 'mobile-accessories',
+          'description': 'Your personalized health coach. Advanced sleep coaching, heart rate monitoring, body composition analysis, and a larger, brighter display.',
+          'price': 299.00,
+          'oldPrice': 349.00,
+          'imageUrl': 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500&auto=format&fit=crop',
+          'discountPercent': 14,
+          'timeLeft': '4d',
+        }
+      ];
+
+      for (var product in initialProducts) {
+        await productsCollection.add(product);
+      }
+
+      debugLog('Database successfully seeded with ${initialProducts.length} items!');
+    } catch (e) {
+      debugLog('Error seeding database: $e');
+    }
   }
 }
