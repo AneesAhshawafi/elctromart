@@ -1,10 +1,11 @@
-import 'dart:async';
+// ignore_for_file: use_build_context_synchronously
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import '../providers/cart_provider.dart';
 import '../providers/favorite_provider.dart';
 import '../models/product_model.dart';
+import '../services/product_service.dart';
 import 'product_detail_screen.dart';
 import 'home_screen.dart'; // kBg, kOrange, kNavy, kNavyL
 
@@ -15,15 +16,11 @@ class CategoryScreen extends StatefulWidget {
 }
 
 class _CategoryScreenState extends State<CategoryScreen> {
+  // ── Service ─────────────────────────────────────────────────────────────────
+  final ProductService _service = ProductService();
+
   // ── State ───────────────────────────────────────────────────────────────────
   String _selectedKey  = 'Smartphones'; // matches productEndpoints keys
-  List<Product> _products = [];
-  bool _isLoading = true;
-  StreamSubscription<QuerySnapshot>? _categorySubscription;
-
-  /// Exercise 3: true when data came from cache.
-  bool _isOffline = false;
-  Timer? _offlineTimer;
 
   // ── Category tab configuration ───────────────────────────────────────────────
   //
@@ -53,116 +50,6 @@ class _CategoryScreenState extends State<CategoryScreen> {
     },
   ];
 
-  // ── Lifecycle ───────────────────────────────────────────────────────────────
-
-  @override
-  void initState() {
-    super.initState();
-    _listenToCategory(_selectedKey);
-  }
-
-  @override
-  void dispose() {
-    _categorySubscription?.cancel();
-    _offlineTimer?.cancel();
-    super.dispose();
-  }
-
-  /// ── Exercise 2 + 3: Listen to category products via Firestore snapshots ──
-  void _listenToCategory(String key) {
-    _categorySubscription?.cancel();
-    _offlineTimer?.cancel();
-    _offlineTimer = null;
-
-    // Map tab keys to Firestore category field values
-    String categoryValue = 'smartphones';
-    if (key == 'Laptops') {
-      categoryValue = 'laptops';
-    } else if (key == 'Accessories') {
-      categoryValue = 'mobile-accessories';
-    }
-
-    setState(() {
-      _isLoading = true;
-      _isOffline = false;
-    });
-
-    _categorySubscription = FirebaseFirestore.instance
-        .collection('products')
-        .where('category', isEqualTo: categoryValue)
-        .snapshots(includeMetadataChanges: true)
-        .listen((snapshot) {
-      if (!mounted) return;
-
-      final products = snapshot.docs.map((doc) => Product.fromDoc(doc)).toList();
-
-      setState(() {
-        _products = products;
-        _isLoading = false;
-        _selectedKey = key;
-      });
-
-      if (snapshot.metadata.isFromCache) {
-        // If data is from cache, set a timer to declare offline if server doesn't respond
-        _offlineTimer ??= Timer(const Duration(seconds: 1), () {
-          if (mounted) {
-            setState(() {
-              _isOffline = true;
-            });
-            _showOfflineSnack();
-          }
-        });
-      } else {
-        // Server responded! Cancel any offline warning.
-        _offlineTimer?.cancel();
-        _offlineTimer = null;
-        if (_isOffline) {
-          setState(() {
-            _isOffline = false;
-          });
-          _showOnlineSnack();
-        }
-      }
-    }, onError: (error) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
-      // ignore: avoid_print
-      print('[CategoryScreen] Error listening to category products: $error');
-    });
-  }
-
-  void _showOfflineSnack() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Row(children: [
-          Icon(Icons.wifi_off, color: Colors.white, size: 16),
-          SizedBox(width: 8),
-          Text('Offline mode – loaded from cache'),
-        ]),
-        backgroundColor: Color(0xFF7B3A00),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 3),
-      ),
-    );
-  }
-
-  void _showOnlineSnack() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Row(children: [
-          Icon(Icons.wifi, color: Colors.white, size: 16),
-          SizedBox(width: 8),
-          Text('Back online – connected to server'),
-        ]),
-        backgroundColor: Colors.green,
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
-      ),
-    );
-  }
-
   // ── Build ───────────────────────────────────────────────────────────────────
 
   @override
@@ -175,9 +62,6 @@ class _CategoryScreenState extends State<CategoryScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Exercise 3: Offline banner ───────────────────────────────────
-          if (_isOffline) _offlineBanner(),
-
           // ── Header ───────────────────────────────────────────────────────
           _buildHeader(context),
 
@@ -186,38 +70,20 @@ class _CategoryScreenState extends State<CategoryScreen> {
 
           // ── Product list / loading indicator ─────────────────────────────
           Expanded(
-            child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(color: kOrange))
-                : _buildProductList(cart, fav),
+            child: StreamBuilder<List<Product>>(
+              stream: _service.getProductsStream(_selectedKey),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator(color: kOrange));
+                }
+                
+                final products = snapshot.data ?? [];
+                return _buildProductList(cart, fav, products);
+              }
+            ),
           ),
         ],
       ),
-    );
-  }
-
-  // ── Exercise 3: Offline banner widget ────────────────────────────────────────
-  Widget _offlineBanner() {
-    return MaterialBanner(
-      backgroundColor: const Color(0xFF7B3A00),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      content: const Row(
-        children: [
-          Icon(Icons.wifi_off, color: Colors.white, size: 18),
-          SizedBox(width: 8),
-          Text(
-            'Offline mode – showing cached data',
-            style: TextStyle(color: Colors.white, fontSize: 13),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => _listenToCategory(_selectedKey),
-          child: const Text('Retry',
-            style: TextStyle(color: kOrange, fontWeight: FontWeight.bold)),
-        ),
-      ],
     );
   }
 
@@ -268,7 +134,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
             final sel = _selectedKey == cat['key'];
             return GestureDetector(
               onTap: () {
-                if (!sel) _listenToCategory(cat['key'] as String);
+                if (!sel) setState(() => _selectedKey = cat['key'] as String);
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
@@ -301,7 +167,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
   }
 
   // ── Product list ─────────────────────────────────────────────────────────────
-  Widget _buildProductList(CartProvider cart, FavoriteProvider fav) {
+  Widget _buildProductList(CartProvider cart, FavoriteProvider fav, List<Product> products) {
     // Find the selected category metadata for the title section.
     final catData = _categories.firstWhere(
       (c) => c['key'] == _selectedKey,
@@ -314,10 +180,10 @@ class _CategoryScreenState extends State<CategoryScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Category title row
-          _categoryTitle(catData),
+          _categoryTitle(catData, products.length),
           const SizedBox(height: 14),
 
-          if (_products.isEmpty)
+          if (products.isEmpty)
             const Center(
               child: Padding(
                 padding: EdgeInsets.all(32),
@@ -326,14 +192,14 @@ class _CategoryScreenState extends State<CategoryScreen> {
               ),
             )
           else
-            ..._products.map((p) => _productCard(p, fav, cart)),
+            ...products.map((p) => _productCard(p, fav, cart)),
         ],
       ),
     );
   }
 
   // ── Category title ────────────────────────────────────────────────────────────
-  Widget _categoryTitle(Map<String, dynamic> cat) {
+  Widget _categoryTitle(Map<String, dynamic> cat, int productCount) {
     return Row(children: [
       Icon(cat['icon'] as IconData, color: kOrange, size: 20),
       const SizedBox(width: 8),
@@ -351,7 +217,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
         decoration: BoxDecoration(
           color: kOrange.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(12)),
-        child: Text('${_products.length} items',
+        child: Text('$productCount items',
           style: const TextStyle(
             color: kOrange, fontSize: 12, fontWeight: FontWeight.w600))),
     ]);

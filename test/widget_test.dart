@@ -1,13 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:elctromart/main.dart';
-import 'package:elctromart/providers/favorite_provider.dart';
 
 void main() {
   testWidgets('App launches and shows bottom navigation bar',
       (WidgetTester tester) async {
-    // Build the app with a fresh (empty) FavoriteProvider.
+    // Build the app.
     await tester.pumpWidget(
-      MyApp(favoriteProvider: FavoriteProvider()),
+      const MyApp(),
     );
 
     // Verify the bottom nav bar items are present.

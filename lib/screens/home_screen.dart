@@ -1,7 +1,7 @@
-import 'dart:async';
+// ignore_for_file: use_build_context_synchronously
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import '../providers/cart_provider.dart';
 import '../providers/favorite_provider.dart';
 import '../models/product_model.dart';
@@ -35,108 +35,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   // ── State ───────────────────────────────────────────────────────────────────
   final ProductService _service = ProductService();
-  StreamSubscription<QuerySnapshot>? _productsSubscription;
 
-  /// All products fetched for the current category.
-  List<Product> _featured   = [];
-  List<Product> _bestSellers = [];
-
-  bool _isLoading = true;
-
-  /// Exercise 3: true when data came from local cache (no internet).
-  bool _isOffline = false;
-  Timer? _offlineTimer;
-
-  /// Currently selected category key (matches [productEndpoints] keys).
+  /// Currently selected category key
   String _selectedCategory = 'All';
-
-  // ── Lifecycle ───────────────────────────────────────────────────────────────
-
-  @override
-  void initState() {
-    super.initState();
-    // Seed standard products if collection is empty
-    _service.seedDatabaseIfEmpty();
-    _listenToProducts('All');
-  }
-
-  @override
-  void dispose() {
-    _productsSubscription?.cancel();
-    _offlineTimer?.cancel();
-    super.dispose();
-  }
-
-  /// ── Exercise 2 + 3: Listen to Firestore real-time snapshots with offline fallback ──
-  void _listenToProducts(String categoryKey) {
-    _productsSubscription?.cancel();
-    _offlineTimer?.cancel();
-    _offlineTimer = null;
-
-    Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection('products');
-    if (categoryKey != 'All') {
-      // Map category label to Firestore category value
-      String categoryValue = 'smartphones';
-      if (categoryKey == 'Laptops') {
-        categoryValue = 'laptops';
-      } else if (categoryKey == 'Accessories') {
-        categoryValue = 'mobile-accessories';
-      }
-      query = query.where('category', isEqualTo: categoryValue);
-    }
-
-    setState(() {
-      _isLoading = true;
-      _isOffline = false;
-    });
-
-    _productsSubscription = query.snapshots(includeMetadataChanges: true).listen((snapshot) {
-      if (!mounted) return;
-
-      final products = snapshot.docs.map((doc) => Product.fromDoc(doc)).toList();
-
-      // Shuffle products if category is "All" to make it mixed and dynamic
-      if (categoryKey == 'All') {
-        products.shuffle();
-      }
-
-      setState(() {
-        _featured = products.take(4).toList();
-        _bestSellers = products.length > 4 ? products.skip(4).take(4).toList() : [];
-        _isLoading = false;
-        _selectedCategory = categoryKey;
-      });
-
-      if (snapshot.metadata.isFromCache) {
-        // If data is from cache, set a timer to declare offline if server doesn't respond
-        _offlineTimer ??= Timer(const Duration(seconds: 1), () {
-          if (mounted) {
-            setState(() {
-              _isOffline = true;
-            });
-            _showOfflineSnack();
-          }
-        });
-      } else {
-        // Server responded! Cancel any offline warning.
-        _offlineTimer?.cancel();
-        _offlineTimer = null;
-        if (_isOffline) {
-          setState(() {
-            _isOffline = false;
-          });
-          _showOnlineSnack();
-        }
-      }
-    }, onError: (error) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
-      // ignore: avoid_print
-      print('[HomeScreen] Error listening to products: $error');
-    });
-  }
 
   // ── Build ───────────────────────────────────────────────────────────────────
 
@@ -147,115 +48,66 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: kBg,
-      // ── Exercise 3: Offline mode banner ─────────────────────────────────
-      body: Column(
-        children: [
-          if (_isOffline) _offlineBanner(),
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildHeader(context),
-                  const SizedBox(height: 20),
+      body: StreamBuilder<List<Product>>(
+        stream: _service.getProductsStream(_selectedCategory),
+        builder: (context, snapshot) {
+          final isLoading = snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData;
+          final products = snapshot.data ?? [];
+          
+          final featured = products.take(4).toList();
+          final bestSellers = products.length > 4 ? products.skip(4).take(4).toList() : <Product>[];
 
-                  // ── Exercise 1: Category switcher ──────────────────────
-                  _categoryChips(),
-                  const SizedBox(height: 24),
+          return Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildHeader(context),
+                      const SizedBox(height: 20),
 
-                  // ── Exercise 1: Loading indicator ──────────────────────
-                  if (_isLoading)
-                    const Center(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 80),
-                        child: CircularProgressIndicator(color: kOrange),
-                      ),
-                    )
-                  else ...[
-                    _sectionHeader(
-                      context,
-                      'Featured Deals',
-                      'Curated picks just for you',
-                      _featured,
-                    ),
-                    const SizedBox(height: 12),
-                    _productRow(_featured, fav, cart),
-                    const SizedBox(height: 28),
+                      // ── Exercise 1: Category switcher ──────────────────────
+                      _categoryChips(),
+                      const SizedBox(height: 24),
 
-                    if (_bestSellers.isNotEmpty) ...[
-                      _sectionHeader(
-                        context,
-                        'Best Sellers',
-                        'What our customers love most',
-                        _bestSellers,
-                      ),
-                      const SizedBox(height: 12),
-                      _productRow(_bestSellers, fav, cart),
+                      if (isLoading)
+                        const Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 80),
+                            child: CircularProgressIndicator(color: kOrange),
+                          ),
+                        )
+                      else ...[
+                        _sectionHeader(
+                          context,
+                          'Featured Deals',
+                          'Curated picks just for you',
+                          featured,
+                        ),
+                        const SizedBox(height: 12),
+                        _productRow(featured, fav, cart),
+                        const SizedBox(height: 28),
+
+                        if (bestSellers.isNotEmpty) ...[
+                          _sectionHeader(
+                            context,
+                            'Best Sellers',
+                            'What our customers love most',
+                            bestSellers,
+                          ),
+                          const SizedBox(height: 12),
+                          _productRow(bestSellers, fav, cart),
+                        ],
+                        const SizedBox(height: 32),
+                      ],
                     ],
-                    const SizedBox(height: 32),
-                  ],
-                ],
+                  ),
+                ),
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Exercise 3: Offline UI ──────────────────────────────────────────────────
-
-  /// Persistent banner shown at the top when in offline mode.
-  Widget _offlineBanner() {
-    return MaterialBanner(
-      backgroundColor: const Color(0xFF7B3A00),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      content: const Row(
-        children: [
-          Icon(Icons.wifi_off, color: Colors.white, size: 18),
-          SizedBox(width: 8),
-          Text(
-            'Offline mode – showing cached data',
-            style: TextStyle(color: Colors.white, fontSize: 13),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => _listenToProducts(_selectedCategory),
-          child: const Text('Retry',
-              style: TextStyle(color: kOrange, fontWeight: FontWeight.bold)),
-        ),
-      ],
-    );
-  }
-
-  void _showOfflineSnack() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Row(children: [
-          Icon(Icons.wifi_off, color: Colors.white, size: 16),
-          SizedBox(width: 8),
-          Text('Offline mode – loaded from cache'),
-        ]),
-        backgroundColor: Color(0xFF7B3A00),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 3),
-      ),
-    );
-  }
-
-  void _showOnlineSnack() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Row(children: [
-          Icon(Icons.wifi, color: Colors.white, size: 16),
-          SizedBox(width: 8),
-          Text('Back online – connected to server'),
-        ]),
-        backgroundColor: Colors.green,
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
+            ],
+          );
+        }
       ),
     );
   }
@@ -338,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
           return GestureDetector(
             onTap: () {
-              if (!sel) _listenToProducts(key);
+              if (!sel) setState(() => _selectedCategory = key);
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),

@@ -1,1 +1,36 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"electromart-8063c","appId":"1:560479150742:android:4f42f726dba2bd9471d8b7","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"electromart-8063c","configurations":{"android":"1:560479150742:android:4f42f726dba2bd9471d8b7","web":"1:560479150742:web:f778357fe29c64e571d8b7"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "electromart-8063c",
+          "appId": "1:560479150742:android:4f42f726dba2bd9471d8b7",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "electromart-8063c",
+          "configurations": {
+            "android": "1:560479150742:android:4f42f726dba2bd9471d8b7",
+            "web": "1:560479150742:web:f778357fe29c64e571d8b7"
+          }
+        }
+      }
+    }
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

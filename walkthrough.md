@@ -1,36 +1,34 @@
-# 🛒 ElectroMart — الترحيل الشامل إلى Cloud Firestore
-
-تم بنجاح ترحيل تطبيق **ElectroMart** بالكامل من واجهة DummyJSON وقراءة الملفات المحلية إلى قاعدة بيانات **Google Cloud Firestore**. يُوفر هذا التحديث مزامنة البيانات في الوقت الفعلي (Real-time Sync)، فصل المفضلة لكل مستخدم بشكل آمن، ودعم التشغيل دون اتصال بالإنترنت (Offline Mode) بشكل افتراضي وتلقائي.
+# 🛒 ElectroMart — شرح شامل للمشروع
 
 ---
 
-## 🗺️ خريطة المشروع المحدثة (Project Map)
+## 🗺️ خريطة المشروع الكاملة (Project Map)
 
 ```
 elctromart/
-├── pubspec.yaml                  ← إعدادات المشروع وإضافة cloud_firestore
+├── pubspec.yaml                  ← إعدادات المشروع والمكتبات
 └── lib/
-    ├── main.dart                 ← نقطة البداية (تفعيل Firebase)
+    ├── main.dart                 ← نقطة البداية (Entry Point)
     ├── models/
-    │   └── product_model.dart    ← نموذج البيانات (fromDoc / toMap)
+    │   └── product_model.dart    ← نموذج البيانات
     ├── services/
-    │   └── product_service.dart  ← ملقّم البيانات التلقائي (Database Seeder)
+    │   └── product_service.dart  ← طبقة الشبكة والكاش
     ├── providers/
-    │   ├── cart_provider.dart    ← إدارة حالة السلة (في الذاكرة)
-    │   └── favorite_provider.dart← إدارة المفضلة بمزامنة Firestore الفرعية
+    │   ├── cart_provider.dart    ← إدارة حالة السلة
+    │   └── favorite_provider.dart← إدارة المفضلة + حفظ محلي
     ├── screens/
-    │   ├── home_screen.dart      ← الشاشة الرئيسية (بث حي + كشف الشبكة الذكي)
-    │   ├── category_screen.dart  ← شاشة الفئات (بث حي مفلتر + كشف الشبكة الذكي)
+    │   ├── home_screen.dart      ← الشاشة الرئيسية
+    │   ├── category_screen.dart  ← شاشة الفئات
     │   ├── favorite_screen.dart  ← شاشة المفضلة
     │   ├── cart_screen.dart      ← شاشة السلة
     │   └── product_detail_screen.dart ← تفاصيل المنتج
     └── widgets/
-        └── bottom_nav_bar.dart   ← شريط التنقل السفلي
+        └── bottom_nav_bar.dart   ← شريط التنقل
 ```
 
 ---
 
-## 🔄 خريطة تتبع الكود المحدثة (Firebase Code Flow)
+## 🔄 خريطة تتبع الكود (Code Flow Map)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -38,136 +36,583 @@ elctromart/
 │                                                                 │
 │  main() async                                                   │
 │    │                                                            │
-│    ├─► Firebase.initializeApp()                                 │
+│    ├─► WidgetsFlutterBinding.ensureInitialized()               │
 │    │                                                            │
 │    ├─► FavoriteProvider()                                       │
-│    │       └─► listens to FirebaseAuth.authStateChanges()       │
+│    │       └─► loadFavorites()  ──► favorites.json (disk)      │
 │    │                                                            │
 │    └─► runApp(MyApp)                                            │
+│             └─► MultiProvider                                   │
+│                   ├── CartProvider                              │
+│                   └── FavoriteProvider (pre-loaded)            │
 └─────────────────────────────────────────────────────────────────┘
-                               │
-                               ▼
+                              │
+                              ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                      NAVIGATION LAYER                           │
 │                                                                 │
 │  MainScreen (BottomNavigationBar)                               │
-│    ├── [0] HomeScreen      ──► StreamBuilder (products snapshots)│
-│    ├── [1] CategoryScreen  ──► StreamBuilder (filtered snapshots)│
-│    ├── [2] FavoriteScreen  ──► Listens to FavoriteProvider       │
-│    └── [3] CartScreen      ──► Listens to CartProvider           │
+│    ├── [0] HomeScreen                                           │
+│    ├── [1] CategoryScreen                                       │
+│    ├── [2] FavoriteScreen                                       │
+│    └── [3] CartScreen                                           │
 └─────────────────────────────────────────────────────────────────┘
-                               │
-            ┌──────────────────┴──────────────────┐
-            ▼                                     ▼
-      HomeScreen                            CategoryScreen
-            │                                     │
-    Firestore.snapshots(                          Firestore.snapshots(
-      includeMetadataChanges: true)                 includeMetadataChanges: true)
-            │                                     │
-    Cached? (isFromCache == true)         Cached? (isFromCache == true)
-     ┌──────┴──────┐                       ┌──────┴──────┐
-     ▼             ▼                       ▼             ▼
-  [Online]     [Offline]                [Online]     [Offline]
-  Server sync  No server sync           Server sync  No server sync
-  within 1s    after 1s                 within 1s    after 1s
-     │             │                       │             │
-     ▼             ▼                       ▼             ▼
-  Cancel        Show Offline            Cancel        Show Offline
-  Timer         Banner & Snack          Timer         Banner & Snack
+                              │
+          ┌───────────────────┼───────────────────┐
+          ▼                   ▼                   ▼
+   HomeScreen          CategoryScreen       FavoriteScreen
+       │                     │
+       └─────────┬───────────┘
+                 ▼
+        ProductService.fetchProducts(url)
+                 │
+        ┌────────┴────────┐
+        │ Online? ✅      │ Offline? ❌
+        ▼                 ▼
+   HTTP GET          Load from
+   DummyJSON         cached_*.json
+        │                 │
+        ▼                 ▼
+   Save to          isOffline = true
+   cache file       Show Banner
+        │
+        ▼
+   List<Product>  ──► UI renders cards
+        │
+        ├─► Heart pressed ──► FavoriteProvider.toggleFavorite()
+        │                           └─► Save favorites.json
+        │
+        └─► "Add to Cart" ──► CartProvider.addToCart()
 ```
 
 ---
 
-## 📄 شرح التغييرات البرمجية بالتفصيل
+## 📄 شرح كل ملف بالتفصيل
 
 ---
 
-### 1️⃣ `lib/models/product_model.dart` — نموذج البيانات
+### 1️⃣ `pubspec.yaml` — ملف الإعدادات
 
-تم تحديث نموذج المنتج لدعم تحويل البيانات من وإلى وثائق Firestore بسلاسة تامة.
+**ما هو؟** ملف YAML يحدد هوية المشروع وكل المكتبات الخارجية.
 
-* **`Product.fromDoc(DocumentSnapshot doc)`**:
-  يقوم بقراءة الحقول مباشرة من وثيقة Firestore، مع معالجة آمنة للقيم الفارغة (null safety) وتحويل الأسعار إلى أعداد عشرية بدقة (`toDouble`).
-* **`Map<String, dynamic> toMap()`**:
-  يقوم بتحويل كائن المنتج إلى صيغة Map مناسبة لحفظها كوثيقة منتج كاملة في Firestore.
-* **تعديل المفضلة**:
-  يتم الاحتفاظ بـ `toFavJson()` و `fromFavJson()` لحفظ الصيغة المصغرة (المطلوبة في التمرين 2) في مجلد المفضلة الخاص بالوثيقة الفرعية للمستخدم.
+```yaml
+dependencies:
+  flutter:          # إطار العمل الأساسي
+  provider: ^6.1.1  # إدارة الحالة (State Management)
+  http: ^1.2.0      # طلبات HTTP للـ API
+  path_provider:    # الوصول لمجلدات الجهاز (Documents, Cache)
+```
+
+> **المفهوم:** كل مكتبة تضاف هنا يتم تحميلها عبر `flutter pub get`.
+> الرمز `^` يعني "أي إصدار متوافق أكبر من أو يساوي".
+
+---
+
+### 2️⃣ `main.dart` — نقطة البداية
+
+**ما هو؟** أول ملف يُنفَّذ عند تشغيل التطبيق.
 
 ```dart
-factory Product.fromDoc(DocumentSnapshot doc) {
-  final data = doc.data() as Map<String, dynamic>? ?? {};
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized(); // ① تهيئة Flutter
+  
+  final favoriteProvider = FavoriteProvider();
+  await favoriteProvider.loadFavorites();    // ② تحميل المفضلة من الملف
+  
+  runApp(MyApp(favoriteProvider: favoriteProvider)); // ③ تشغيل التطبيق
+}
+```
+
+| السطر | المفهوم |
+|-------|---------|
+| `Future<void> main() async` | جعل main غير متزامن للسماح بعمليات `await` |
+| `ensureInitialized()` | يجب استدعاؤها قبل أي عملية Flutter في main |
+| `ChangeNotifierProvider.value(value: ...)` | تمرير instance موجود مسبقاً بدل إنشاء جديد |
+
+**تدفق `MyApp`:**
+```
+MyApp
+ └── MultiProvider         ← يوفر CartProvider و FavoriteProvider لكل الشجرة
+      └── MaterialApp       ← يضبط الثيم واللغة
+           └── MainScreen   ← الشاشة الرئيسية
+```
+
+---
+
+### 3️⃣ `models/product_model.dart` — نموذج البيانات
+
+**ما هو؟** الـ Blueprint (القالب) الذي يصف شكل المنتج في الكود.
+
+#### البنية الكاملة:
+
+```
+Product
+├── Fields (الحقول)
+│   ├── id, name, category, description    ← معلومات أساسية
+│   ├── price, oldPrice                    ← الأسعار
+│   ├── imageUrl, discountPercent, timeLeft← الصورة والخصم
+│   └── isNetworkImage (getter)            ← هل الصورة من الإنترنت؟
+│
+├── Constructors (طرق الإنشاء)
+│   ├── Product({...})           ← الإنشاء العادي (للبيانات المحلية)
+│   ├── Product.fromJson(json)   ← من DummyJSON API       [Exercise 1]
+│   ├── Product.fromFavJson(json)← من ملف المفضلة         [Exercise 2]
+│   └── Product.fromCacheJson(json)← من ملف الكاش        [Exercise 3]
+│
+└── Serializers (طرق التحويل لـ JSON)
+    ├── toFavJson()      ← {id, name, price, image} فقط   [Exercise 2]
+    └── toCacheJson()    ← كل الحقول                      [Exercise 3]
+```
+
+#### مثال على `fromJson`:
+```dart
+// DummyJSON يُرجع:
+// { "id": 1, "title": "iPhone", "thumbnail": "https://...", "price": 549.99 }
+
+factory Product.fromJson(Map<String, dynamic> json) {
   return Product(
-    id: doc.id,
-    name: data['name'] as String? ?? 'Unknown',
-    category: data['category'] as String? ?? '',
-    description: data['description'] as String? ?? '',
-    price: (data['price'] as num?)?.toDouble() ?? 0.0,
-    oldPrice: data['oldPrice'] != null ? (data['oldPrice'] as num).toDouble() : null,
-    imageUrl: data['imageUrl'] as String? ?? '',
-    discountPercent: data['discountPercent'] as int?,
-    timeLeft: data['timeLeft'] as String?,
+    id:       json['id'].toString(),    // رقم → نص
+    name:     json['title'],            // title → name (تغيير الاسم)
+    imageUrl: json['thumbnail'],        // thumbnail → imageUrl (تغيير الاسم)
+    price:    (json['price'] as num).toDouble(),
+    ...
   );
 }
 ```
 
 ---
 
-### 2️⃣ `lib/services/product_service.dart` — ملقم قاعدة البيانات التلقائي
+### 4️⃣ `services/product_service.dart` — طبقة الخدمات
 
-بدلاً من جلب البيانات من DummyJSON في كل مرة، أصبح التطبيق يعتمد على Firestore. لضمان حصول المستخدم على تجربة مذهلة (Wow Factor) فور التشغيل الأول، قمنا بتصميم ملقّم تلقائي:
+**ما هو؟** المسؤول الوحيد عن التواصل مع الإنترنت وحفظ البيانات محلياً.
 
-* **`seedDatabaseIfEmpty()`**:
-  يتحقق أولاً مما إذا كانت مجموعة `products` في Firestore فارغة. إذا كانت فارغة، يقوم تلقائياً برفع **12 منتجاً إلكترونياً مميزاً** (هواتف ذكية، حواسيب محمولة، وإكسسوارات) مع صور بدقة عالية من Unsplash وأسعار وخصومات حقيقية.
+#### ثوابت الـ Endpoints:
+```dart
+const Map<String, String> productEndpoints = {
+  'All':         'https://dummyjson.com/products?limit=20',
+  'Smartphones': 'https://dummyjson.com/products/category/smartphones',
+  'Laptops':     'https://dummyjson.com/products/category/laptops',
+  'Accessories': 'https://dummyjson.com/products/category/mobile-accessories',
+};
+```
+
+#### منطق `fetchProducts`:
+```
+fetchProducts(url)
+     │
+     ├──► [Try] http.get(url).timeout(10s)
+     │         │
+     │         ├── statusCode == 200? ✅
+     │         │        ├── Parse JSON → List<Product>
+     │         │        ├── _saveToCache(products)    [Exercise 3]
+     │         │        └── return ProductFetchResult(isOffline: false)
+     │         │
+     │         └── statusCode != 200? → throw HttpException
+     │
+     └──► [Catch]
+           ├── SocketException   → لا يوجد إنترنت
+           ├── TimeoutException  → انتهت المهلة
+           └── HttpException     → خطأ من السيرفر
+                    │
+                    └──► _loadFromCache(cacheKey)
+                               └── return ProductFetchResult(isOffline: true)
+```
+
+#### تسمية ملفات الكاش:
+```
+URL: .../products/category/smartphones
+                              ↓
+                        cached_smartphones.json
+
+URL: .../products?limit=20
+                   ↓
+              cached_all.json
+```
 
 ---
 
-### 3️⃣ `lib/providers/favorite_provider.dart` — إدارة المفضلة التفاعلية مع Firebase
+### 5️⃣ `providers/favorite_provider.dart` — إدارة المفضلة
 
-هذا هو قلب **التمرين 3**. تم التخلي تماماً عن الملف المحلي `favorites.json` لصالح هيكلية Firestore الفرعية: `users/{userId}/favorites/{productId}`.
+**ما هو؟** يخزن ويدير قائمة المنتجات المفضلة، ويحفظها على الجهاز.
 
-* **التفاعل مع حالة تسجيل الدخول**:
-  يستمع المزود في الباني (Constructor) إلى `FirebaseAuth.instance.authStateChanges()`.
-  * **عند تسجيل الدخول**: يبدأ الاشتراك فوراً في البث الحي (`snapshots()`) لمجموعة المفضلة الفرعية الخاصة بالمستخدم، وتحديث الواجهة تلقائياً عند إضافة أو حذف أي منتج.
-  * **عند تسجيل الخروج**: يلغي الاشتراك ويمسح الذاكرة فوراً لضمان الخصوصية.
-* **العمليات الذكية**:
-  * **إضافة مفضلة**: تستخدم دالة `.set()` لحفظ بيانات المنتج المصغرة (المعرف، الاسم، السعر، الصورة)، وتستخدم دالة `.update()` لتحديث وثيقة المستخدم الرئيسية لإضافة حقول التعريف والإحصائيات (`lastUpdated` ، `favoritesCount` عبر `FieldValue.increment(1)`).
-  * **إزالة مفضلة**: تستخدم دالة `.delete()` لحذف الوثيقة الفرعية للمنتج وتحديث الإحصائيات بالسالب.
+#### دورة حياة البيانات:
+```
+App Start
+   └─► loadFavorites()
+         ├── فتح favorites.json
+         ├── تحويل JSON → List<Product>  (fromFavJson)
+         └── notifyListeners() → تحديث UI
+
+User taps ❤️
+   └─► toggleFavorite(product)
+         ├── إضافة/إزالة من _favorites
+         ├── notifyListeners() → تحديث UI فوراً
+         └─► _saveFavorites()
+               ├── تحويل List<Product> → JSON (toFavJson)
+               └── كتابة favorites.json على الجهاز
+
+التنسيق المحفوظ في favorites.json:
+[
+  {"id": "1", "name": "iPhone", "price": 549.99, "image": "https://..."},
+  {"id": "5", "name": "MacBook", "price": 1299.99, "image": "https://..."}
+]
+```
+
+#### معالجة الأخطاء:
+```dart
+// أول تشغيل للتطبيق - الملف غير موجود
+if (!await file.exists()) {
+  return; // لا خطأ، فقط ابدأ بقائمة فارغة
+}
+
+// خطأ في قراءة الملف
+on FileSystemException catch (e) {
+  print('Error: $e'); // سجّل الخطأ لكن لا توقف التطبيق
+}
+```
 
 ---
 
-### 4️⃣ `lib/screens/home_screen.dart` — الشاشة الرئيسية التفاعلية
+### 6️⃣ `providers/cart_provider.dart` — إدارة السلة
 
-تمت إعادة هيكلة الشاشة الرئيسية لتصبح متصلة مباشرة ببث Firestore الحي:
+**ما هو؟** يدير قائمة المنتجات في سلة التسوق (في الذاكرة فقط).
 
-* **الاشتراك بالبث الفوري مع رصد التغيرات الميتاداتا (`snapshots(includeMetadataChanges: true)`)**:
-  تفعيل استلام التغيرات الميتاداتا لضمان الحصول على إشعار دقيق عند التحقق من خوادم السيرفر.
-* **آلية منع الوميض والتنبيه المؤقت (Anti-Flashing Debounce)**:
-  عند فتح التطبيق أو تبديل الفئات، يسترجع Firestore فوراً النسخة المخزنة في الكاش المحلي (والتي تحمل ميتاداتا `isFromCache = true`). لمنع ظهور إشعار "أوفلاين" وميضي مؤقت والمستخدم متصل فعلياً، قمنا بإضافة مؤقت ذكي (`Timer` لمدة ثانية واحدة). 
-  * إذا وصلت استجابة الخادم خلال أقل من ثانية وتأكد الاتصال (`isFromCache = false`)، يتم إلغاء المؤقت فوراً ولن يشعر المستخدم بأي وميض.
-  * إذا انتهى المؤقت ولم يستجب الخادم، يتم الإعلان عن حالة عدم الاتصال رسميًا ويظهر شريط التنبيه العلوي (Material Banner).
-  * عند عودة الاتصال مجدداً بالإنترنت واستجابة السيرفر، يتم إلغاء حالة الأوفلاين فوراً ويظهر تنبيه عائم أخضر وجذاب: **"Back online – connected to server"**.
+```
+CartProvider
+├── _items: List<CartItem>
+│
+├── Getters
+│   ├── totalItems    ← مجموع الكميات
+│   └── totalPrice    ← المجموع الكلي
+│
+└── Methods
+    ├── addToCart(product)      ← يضيف أو يزيد الكمية
+    ├── removeFromCart(id)      ← يحذف المنتج
+    ├── increaseQuantity(id)    ← + 1
+    ├── decreaseQuantity(id)    ← - 1 (أو حذف إذا = 0)
+    └── clearCart()             ← تفريغ السلة
+```
+
+> **ملاحظة:** السلة لا تُحفظ على الجهاز. إذا أغلقت التطبيق، تُفرغ السلة.
+> هذا خيار تصميمي شائع للتطبيقات التي تعتمد على تسجيل الدخول.
 
 ---
 
-### 5️⃣ `lib/screens/category_screen.dart` — شاشة الفئات الذكية
+### 7️⃣ `screens/home_screen.dart` — الشاشة الرئيسية
 
-على غرار الشاشة الرئيسية، تم تحويل شاشة الفئات بالكامل إلى نفس النظام الذكي:
+**ما هو؟** أول ما يراه المستخدم. تعرض منتجات من API مع فئات قابلة للتبديل.
 
-* معالجة استعلامات الفئات باستخدام البث المباشر.
-* تطبيق نفس آلية منع الوميض ومؤقت الثواني الفاصل (`Timer` لمدة ثانية واحدة) مع خيار التنبيه بالأخضر عند العودة أونلاين، مما يضمن تناسقاً وتجربة استخدام ممتازة وعالية الجودة في كل أرجاء التطبيق.
+#### بنية الشاشة:
+```
+HomeScreen
+├── _isOffline Banner (Exercise 3 - يظهر فقط عند انقطاع الإنترنت)
+├── SingleChildScrollView
+│   ├── _buildHeader()           ← شعار ElectroMart + أيقونات
+│   ├── _categoryChips()         ← 4 أزرار: All, Phones, Laptops, Accessories
+│   │       └── onTap → _loadProducts(key)  ← يجلب من API
+│   │
+│   ├── [Loading] CircularProgressIndicator  (Exercise 1)
+│   └── [Loaded]
+│       ├── _sectionHeader("Featured Deals")
+│       ├── _productRow(_featured)           ← أول 4 منتجات
+│       ├── _sectionHeader("Best Sellers")
+│       └── _productRow(_bestSellers)        ← المنتجات 5-8
+│
+└── كل بطاقة منتج تحتوي:
+    ├── Image.network() / Image.asset()  (Exercise 1)
+    ├── ❤️ toggle → FavoriteProvider     (Exercise 2)
+    └── 🛒 Add to Cart → CartProvider
+```
+
+#### استدعاء API عند الضغط على Chip:
+```dart
+// عند الضغط على "Phones"
+_loadProducts('Smartphones')
+  → productEndpoints['Smartphones']
+  → 'https://dummyjson.com/products/category/smartphones'
+  → ProductService.fetchProducts(url)
+  → setState({ _featured = products.take(4), _bestSellers = products.skip(4).take(4) })
+```
 
 ---
 
-## 🔬 خطة التحقق والاختبار الناجحة (Verification Results)
+### 8️⃣ `screens/category_screen.dart` — شاشة الفئات
 
-1. **التحليل البرمجي للثبات (Static Code Analysis)**:
-   تم تشغيل `flutter analyze` وأظهرت النتيجة نجاحاً باهراً وخلو المشروع من أي أخطاء أو تحذيرات تماماً:
-   ```bash
-   Analyzing elctromart...                                            No issues found! (in 8.4s)
-   ```
-2. **الرفع التلقائي (Database Seeding)**:
-   عند تشغيل التطبيق لأول مرة وقاعدة البيانات فارغة، تم إدخال الـ 12 منتجاً بنجاح في مجموعة `products`.
-3. **تحديث البيانات الفوري (Real-time Sync)**:
-   عند إضافة منتج إلى المفضلة، يتم إنشاؤه فوراً في مسار Firestore المحدد وتتحول أيقونة القلب ❤️ إلى اللون البرتقالي فوراً في جميع الشاشات.
-4. **منع التنبيهات المزعجة (No Flashing Warnings)**:
-   تم التحقق برمجياً وعملياً من عدم ظهور أي إشعار أو لاصقة "أوفلاين" عند التصفح والتبديل بين الصفحات والفئات ما دام هناك اتصال بالشبكة، وتظهر فقط عند انقطاع الاتصال الفعلي لأكثر من ثانية واحدة، وتختفي تلقائياً فور عودة الخدمة.
+**ما هو؟** شاشة مخصصة لتصفح المنتجات حسب الفئة مع قائمة عمودية.
+
+#### الفرق عن HomeScreen:
+| HomeScreen | CategoryScreen |
+|-----------|---------------|
+| عرض أفقي (ListView horizontal) | عرض عمودي (Column) |
+| يقسم النتائج لـ Featured + Best Sellers | يعرض كل المنتجات في قائمة واحدة |
+| يبدأ بـ "All" | يبدأ بـ "Smartphones" |
+| 3 فئات في الـ Chips | 3 تابات (Smartphones, Laptops, Accessories) |
+
+---
+
+### 9️⃣ `screens/favorite_screen.dart` — شاشة المفضلة
+
+**ما هو؟** تعرض قائمة المنتجات التي ضغط عليها المستخدم ❤️.
+
+```
+FavoriteScreen
+├── إذا القائمة فارغة → _emptyState()  (أيقونة + رسالة)
+└── إذا فيها منتجات → ListView.builder
+    └── كل بطاقة تحتوي:
+        ├── Image.network() / Image.asset()
+        ├── 🗑️ زر حذف → fav.removeFromFavorites(id)
+        └── 🛒 زر إضافة للسلة → cart.addToCart(product)
+```
+
+> **مهم:** هذه الشاشة لا تجلب بيانات من الإنترنت. تقرأ مباشرة من `FavoriteProvider`.
+
+---
+
+### 🔟 `screens/product_detail_screen.dart` — تفاصيل المنتج
+
+**ما هو؟** تفتح عند الضغط على أي منتج وتعرض كل تفاصيله.
+
+```
+ProductDetailScreen(product: p)
+├── Hero Image (340px)          ← صورة كبيرة في الأعلى
+│   ├── ← زر الرجوع
+│   ├── ❤️ زر المفضلة
+│   └── Category Badge
+├── Product Name
+├── Price Row (سعر + سعر قديم + نسبة الخصم)
+├── Description
+├── Info Chips (Delivery, Genuine, Returns, Support)
+├── [ADD TO CART] زر رئيسي
+└── [ADD TO FAVORITES] زر ثانوي
+```
+
+---
+
+### 1️⃣1️⃣ `screens/cart_screen.dart` — شاشة السلة
+
+**ما هو؟** تعرض المنتجات في السلة مع إمكانية تغيير الكميات والحذف.
+
+```
+CartScreen
+├── إذا فارغة → رسالة "Your cart is empty"
+└── إذا فيها منتجات:
+    ├── ListView.builder → بطاقة لكل منتج
+    │   ├── صورة + اسم + سعر
+    │   └── أزرار [−] [quantity] [+] [🗑️]
+    └── Order Summary
+        ├── Subtotal
+        ├── Shipping (Free)
+        └── [Checkout] زر
+```
+
+---
+
+### 1️⃣2️⃣ `widgets/bottom_nav_bar.dart`
+
+شريط التنقل السفلي - يحتوي على 4 أيقونات مع شارات (Badges) تُظهر عدد المنتجات.
+
+---
+
+## 🧠 أهم المفاهيم المكتسبة من هذا التطبيق
+
+---
+
+### 📌 المفهوم 1: State Management بـ Provider
+
+```dart
+// ChangeNotifier = class قادر على إخبار الـ Widgets بأن البيانات تغيرت
+class FavoriteProvider extends ChangeNotifier {
+  void toggleFavorite(Product p) {
+    // ... تعديل البيانات
+    notifyListeners(); // ← أخبر كل widget يستمع أن يُعيد البناء
+  }
+}
+
+// في الـ Widget:
+final fav = Provider.of<FavoriteProvider>(context);
+fav.isFavorite(product) // ← يقرأ البيانات
+fav.toggleFavorite(p)   // ← يعدل البيانات + يُحدث الـ UI تلقائياً
+```
+
+---
+
+### 📌 المفهوم 2: Factory Constructors والـ Serialization
+
+```dart
+// JSON → Object (Deserialization)
+factory Product.fromJson(Map<String, dynamic> json) {
+  return Product(name: json['title'], ...);
+}
+
+// Object → JSON (Serialization)
+Map<String, dynamic> toFavJson() => {'id': id, 'name': name, ...};
+
+// الاستخدام:
+final products = jsonList.map((e) => Product.fromJson(e)).toList();
+final json = product.toFavJson();
+```
+
+---
+
+### 📌 المفهوم 3: Async/Await وإدارة حالات التحميل
+
+```dart
+// الحالات الثلاث لأي عملية شبكية:
+bool _isLoading = true;   // ⏳ جاري التحميل
+bool _isOffline = false;  // 📴 بدون إنترنت
+List<Product> _products = []; // ✅ البيانات
+
+// في الـ build:
+if (_isLoading)
+  CircularProgressIndicator()   // عرض دوار التحميل
+else if (_products.isEmpty)
+  Text('No products')           // لا توجد بيانات
+else
+  ListView.builder(...)         // عرض البيانات
+```
+
+---
+
+### 📌 المفهوم 4: Error Handling (معالجة الأخطاء)
+
+```dart
+try {
+  // كود قد يفشل
+  final response = await http.get(uri).timeout(Duration(seconds: 10));
+  
+} on SocketException {
+  // لا يوجد إنترنت
+  return _loadFromCache(key);
+  
+} on TimeoutException {
+  // انتهت مهلة الاتصال
+  return _loadFromCache(key);
+  
+} on FileSystemException {
+  // خطأ في قراءة/كتابة الملف
+  return ProductFetchResult(products: [], isOffline: true);
+  
+} catch (e) {
+  // أي خطأ آخر غير متوقع
+  print('Error: $e');
+}
+```
+
+---
+
+### 📌 المفهوم 5: Local File Storage
+
+```dart
+// الخطوات الثلاث للحفظ المحلي:
+
+// 1. الحصول على مسار الملف
+final dir = await getApplicationDocumentsDirectory();
+final file = File('${dir.path}/favorites.json');
+
+// 2. الكتابة
+await file.writeAsString(jsonEncode(data));
+
+// 3. القراءة
+final content = await file.readAsString();
+final data = jsonDecode(content) as List<dynamic>;
+```
+
+---
+
+### 📌 المفهوم 6: Caching Pattern (نمط التخزين المؤقت)
+
+```
+كل طلب ناجح → حفظ الرد في ملف محلي
+كل طلب فاشل  → قراءة الملف المحلي بدلاً منه
+```
+
+```dart
+// Cache-First Strategy:
+Future<ProductFetchResult> fetchProducts(String url) async {
+  try {
+    final response = await http.get(...);     // جرب الشبكة أولاً
+    _saveToCache(products);                   // احفظ النتيجة
+    return ProductFetchResult(isOffline: false);
+  } catch (_) {
+    return _loadFromCache(key);              // ارجع للكاش عند الفشل
+  }
+}
+```
+
+---
+
+### 📌 المفهوم 7: Widget Composition (تركيب الـ Widgets)
+
+```
+تطبيق Flutter = شجرة من الـ Widgets
+
+Scaffold
+├── body: Column
+│   ├── _buildHeader()      ← Widget خاص بالهيدر
+│   ├── _categoryChips()    ← Widget خاص بالفئات
+│   └── _productRow()       ← Widget خاص بقائمة المنتجات
+│       └── _card(product)  ← Widget خاص بالبطاقة
+└── bottomNavigationBar
+```
+
+> **المبدأ:** قسّم الـ UI لوظائف صغيرة مستقلة. كل دالة تبني جزءاً واحداً فقط.
+
+---
+
+### 📌 المفهوم 8: MultiProvider والحقن (Dependency Injection)
+
+```dart
+// بدلاً من إنشاء Provider جديد في كل مكان:
+MultiProvider(
+  providers: [
+    ChangeNotifierProvider(create: (_) => CartProvider()),
+    ChangeNotifierProvider.value(value: favoriteProvider), // ← instance موجود
+  ],
+  child: MaterialApp(...),
+)
+
+// الآن في أي شاشة في التطبيق:
+final cart = Provider.of<CartProvider>(context);
+final fav  = Provider.of<FavoriteProvider>(context);
+```
+
+---
+
+## 📊 ملخص التدفق الكامل (One-Page Summary)
+
+```
+المستخدم يفتح التطبيق
+         ↓
+main() يحمّل المفضلة من favorites.json
+         ↓
+HomeScreen.initState() يستدعي _loadProducts('All')
+         ↓
+ProductService.fetchProducts(url)
+         ↓
+   ┌─────┴─────┐
+ إنترنت؟      لا إنترنت؟
+   ↓              ↓
+HTTP GET      قراءة cached_all.json
+DummyJSON          ↓
+   ↓          ProductFetchResult(isOffline: true)
+Parse JSON         ↓
+   ↓          عرض Banner "Offline mode"
+Save to cache
+   ↓
+عرض المنتجات في Grid/List
+         ↓
+المستخدم يضغط ❤️
+         ↓
+FavoriteProvider.toggleFavorite()
+         ↓
+حفظ في favorites.json
+         ↓
+notifyListeners() → تحديث كل Widgets تستمع
+```
+
+---
+
+> 💡 **الخلاصة:** هذا التطبيق يطبق 3 طبقات أساسية في تطوير التطبيقات:
+> - **Data Layer** (Product Model + ProductService) — كيف تُجلب البيانات وتُخزَّن
+> - **State Layer** (Providers) — كيف تُدار البيانات وتُوزَّع
+> - **UI Layer** (Screens + Widgets) — كيف تُعرض البيانات للمستخدم

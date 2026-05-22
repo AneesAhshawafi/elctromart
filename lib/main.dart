@@ -7,6 +7,7 @@ import 'firebase_options.dart';
 import 'providers/cart_provider.dart';
 import 'providers/favorite_provider.dart';
 import 'services/auth_service.dart';
+import 'services/product_service.dart';
 import 'screens/home_screen.dart';
 import 'screens/category_screen.dart';
 import 'screens/favorite_screen.dart';
@@ -20,17 +21,14 @@ Future<void> main() async {
   // ── Firebase initialization ────────────────────────────────────────────────
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  // ── Pre-load favorites from disk ───────────────────────────────────────────
-  // (Exercise 2 requirement: favorites are synced before the first frame.)
-  final favoriteProvider = FavoriteProvider();
-  await favoriteProvider.loadFavorites();
+  // ── Seed Firestore (Exercise 2) ───────────────────────────────────────────
+  await ProductService().seedProductsToFirestore();
 
-  runApp(MyApp(favoriteProvider: favoriteProvider));
+  runApp(const MyApp());
 }
 
 class MyApp extends StatelessWidget {
-  final FavoriteProvider favoriteProvider;
-  const MyApp({super.key, required this.favoriteProvider});
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +37,13 @@ class MyApp extends StatelessWidget {
         // Auth service — available to every screen in the tree.
         ChangeNotifierProvider(create: (_) => AuthService()),
         ChangeNotifierProvider(create: (_) => CartProvider()),
-        ChangeNotifierProvider.value(value: favoriteProvider),
+        ChangeNotifierProxyProvider<AuthService, FavoriteProvider>(
+          create: (_) => FavoriteProvider(),
+          update: (_, auth, favorite) {
+            favorite?.updateUserId(auth.currentUser?.uid);
+            return favorite!;
+          },
+        ),
       ],
       child: MaterialApp(
         title: 'ElectroMart',

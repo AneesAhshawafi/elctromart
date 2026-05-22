@@ -117,18 +117,9 @@ class Product {
         timeLeft: json['timeLeft'] as String?,
       );
 
-  // ── Computed helper ────────────────────────────────────────────────────────
+  // ── Cloud Firestore Serialization ──────────────────────────────────────────
 
-  double get discountPercentage {
-    if (oldPrice != null && oldPrice! > 0) {
-      return ((oldPrice! - price) / oldPrice! * 100).roundToDouble();
-    }
-    return discountPercent?.toDouble() ?? 0;
-  }
-
-  // ── Exercise 2: Firestore serialization ────────────────────────────────────
-
-  /// Creates a [Product] from a Firestore [DocumentSnapshot].
+  /// Recreates a [Product] from a Firestore [DocumentSnapshot].
   factory Product.fromDoc(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>? ?? {};
     return Product(
@@ -146,17 +137,24 @@ class Product {
     );
   }
 
-  /// Converts the [Product] into a Firestore-friendly Map.
-  Map<String, dynamic> toMap() {
-    return {
-      'name': name,
-      'category': category,
-      'description': description,
-      'price': price,
-      'oldPrice': oldPrice,
-      'imageUrl': imageUrl,
-      'discountPercent': discountPercent,
-      'timeLeft': timeLeft,
-    };
+  /// Serialises all fields for storing in Firestore.
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'category': category,
+        'description': description,
+        'price': price,
+        'oldPrice': oldPrice,
+        'imageUrl': imageUrl,
+        'discountPercent': discountPercent,
+        'timeLeft': timeLeft,
+      };
+
+  // ── Computed helper ────────────────────────────────────────────────────────
+
+  double get discountPercentage {
+    if (oldPrice != null && oldPrice! > 0) {
+      return ((oldPrice! - price) / oldPrice! * 100).roundToDouble();
+    }
+    return discountPercent?.toDouble() ?? 0;
   }
 }
