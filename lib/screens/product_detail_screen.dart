@@ -14,9 +14,11 @@ class ProductDetailScreen extends StatelessWidget {
     final cart  = Provider.of<CartProvider>(context);
     final fav   = Provider.of<FavoriteProvider>(context);
     final isFav = fav.isFavorite(product);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = Theme.of(context).scaffoldBackgroundColor;
 
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: bgColor,
       body: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           // ── Hero Image ───────────────────────────────────────────────────
@@ -29,19 +31,19 @@ class ProductDetailScreen extends StatelessWidget {
                     loadingBuilder: (_, child, progress) {
                       if (progress == null) return child;
                       return Container(
-                        height: 340, width: double.infinity, color: Colors.white,
+                        height: 340, width: double.infinity, color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                         child: const Center(
                           child: CircularProgressIndicator(color: kOrange)));
                     },
                     errorBuilder: (_, _, _) => Container(
-                      height: 340, width: double.infinity, color: Colors.white,
+                      height: 340, width: double.infinity, color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                       child: const Icon(Icons.image, size: 80, color: kOrange)),
                   )
                 : Image.asset(
                     product.imageUrl,
                     height: 340, width: double.infinity, fit: BoxFit.cover,
                     errorBuilder: (_, _, _) => Container(
-                      height: 340, width: double.infinity, color: Colors.white,
+                      height: 340, width: double.infinity, color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                       child: const Icon(Icons.image, size: 80, color: kOrange)),
                   ),
             // gradient fade bottom
@@ -50,23 +52,23 @@ class ProductDetailScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.bottomCenter, end: Alignment.topCenter,
-                    colors: [kBg, kBg.withValues(alpha: 0)])))),
+                    colors: [bgColor, bgColor.withValues(alpha: 0)])))),
             // Back button
             Positioned(top: 44, left: 12,
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.9), shape: BoxShape.circle),
+                  color: isDark ? Colors.black54 : Colors.white.withValues(alpha: 0.9), shape: BoxShape.circle),
                 child: IconButton(
-                  icon: const Icon(Icons.arrow_back, color: kNavy),
+                  icon: Icon(Icons.arrow_back, color: isDark ? Colors.white : kNavy),
                   onPressed: () => Navigator.pop(context)))),
             // Favourite
             Positioned(top: 44, right: 12,
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.9), shape: BoxShape.circle),
+                  color: isDark ? Colors.black54 : Colors.white.withValues(alpha: 0.9), shape: BoxShape.circle),
                 child: IconButton(
                   icon: Icon(isFav ? Icons.favorite : Icons.favorite_border,
-                    color: isFav ? kOrange : kNavy, size: 24),
+                    color: isFav ? kOrange : (isDark ? Colors.white : kNavy), size: 24),
                   onPressed: () {
                     fav.toggleFavorite(product);
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -91,7 +93,7 @@ class ProductDetailScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(product.name,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: kNavy, height: 1.2)),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: isDark ? Colors.white : kNavy, height: 1.2)),
               const SizedBox(height: 12),
 
               // Price row
@@ -103,7 +105,7 @@ class ProductDetailScreen extends StatelessWidget {
                   Text('\$${product.oldPrice!.toStringAsFixed(2)}',
                     style: TextStyle(
                       decoration: TextDecoration.lineThrough,
-                      color: kNavy.withValues(alpha: 0.35), fontSize: 16)),
+                      color: isDark ? Colors.white54 : kNavy.withValues(alpha: 0.35), fontSize: 16)),
                 ],
                 if (product.discountPercent != null) ...[
                   const SizedBox(width: 10),
@@ -119,23 +121,23 @@ class ProductDetailScreen extends StatelessWidget {
               ]),
 
               const SizedBox(height: 20),
-              Divider(color: kNavy.withValues(alpha: 0.08), height: 1),
+              Divider(color: isDark ? Colors.white24 : kNavy.withValues(alpha: 0.08), height: 1),
               const SizedBox(height: 16),
 
-              const Text('Description',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kNavy)),
+              Text('Description',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? Colors.white : kNavy)),
               const SizedBox(height: 8),
               Text(product.description,
-                style: TextStyle(fontSize: 14, color: kNavy.withValues(alpha: 0.65), height: 1.65)),
+                style: TextStyle(fontSize: 14, color: isDark ? Colors.white70 : kNavy.withValues(alpha: 0.65), height: 1.65)),
 
               const SizedBox(height: 20),
 
               // Info chips
               Wrap(spacing: 8, runSpacing: 8, children: [
-                _chip(Icons.local_shipping_outlined, 'Free Delivery'),
-                _chip(Icons.verified_outlined, 'Genuine Product'),
-                _chip(Icons.refresh_outlined, '30-Day Returns'),
-                _chip(Icons.support_agent_outlined, '24/7 Support'),
+                _chip(Icons.local_shipping_outlined, 'Free Delivery', context, isDark),
+                _chip(Icons.verified_outlined, 'Genuine Product', context, isDark),
+                _chip(Icons.refresh_outlined, '30-Day Returns', context, isDark),
+                _chip(Icons.support_agent_outlined, '24/7 Support', context, isDark),
               ]),
 
               const SizedBox(height: 28),
@@ -194,18 +196,18 @@ class ProductDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _chip(IconData icon, String label) => Container(
+  Widget _chip(IconData icon, String label, BuildContext context, bool isDark) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: Theme.of(context).cardColor,
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: kNavy.withValues(alpha: 0.12)),
-      boxShadow: [BoxShadow(color: kNavy.withValues(alpha: 0.05), blurRadius: 4)],
+      border: Border.all(color: isDark ? Colors.white12 : kNavy.withValues(alpha: 0.12)),
+      boxShadow: [BoxShadow(color: isDark ? Colors.black26 : kNavy.withValues(alpha: 0.05), blurRadius: 4)],
     ),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(icon, color: kOrange, size: 14),
       const SizedBox(width: 6),
-      Text(label, style: const TextStyle(color: kNavy, fontSize: 12)),
+      Text(label, style: TextStyle(color: isDark ? Colors.white : kNavy, fontSize: 12)),
     ]),
   );
 }

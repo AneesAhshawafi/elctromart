@@ -73,9 +73,10 @@ class _CategoryScreenState extends State<CategoryScreen> {
   Widget build(BuildContext context) {
     final cart = Provider.of<CartProvider>(context);
     final fav  = Provider.of<FavoriteProvider>(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -83,7 +84,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
           _buildHeader(context),
 
           // ── Exercise 1: Category tabs ────────────────────────────────────
-          _buildCategoryTabs(),
+          _buildCategoryTabs(context, isDark),
 
           // ── Product list / loading indicator ─────────────────────────────
           Expanded(
@@ -107,7 +108,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
   // ── Header ───────────────────────────────────────────────────────────────────
   Widget _buildHeader(BuildContext context) {
     return Container(
-      color: kNavy,
+      color: Theme.of(context).primaryColor,
       padding: EdgeInsets.only(
         top: MediaQuery.of(context).padding.top + 12,
         left: 16, right: 16, bottom: 14),
@@ -140,9 +141,9 @@ class _CategoryScreenState extends State<CategoryScreen> {
   // ── Exercise 1: Category tab bar ─────────────────────────────────────────────
   //
   // Tapping a tab calls [_loadCategory] with the corresponding endpoint key.
-  Widget _buildCategoryTabs() {
+  Widget _buildCategoryTabs(BuildContext context, bool isDark) {
     return Container(
-      color: Colors.white,
+      color: Theme.of(context).cardColor,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -156,19 +157,19 @@ class _CategoryScreenState extends State<CategoryScreen> {
                 margin: const EdgeInsets.only(right: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
                 decoration: BoxDecoration(
-                  color: sel ? kNavy : kBg,
+                  color: sel ? (isDark ? kOrange : kNavy) : Theme.of(context).scaffoldBackgroundColor,
                   borderRadius: BorderRadius.circular(22),
                   border: Border.all(
-                    color: sel ? kNavy : kNavy.withValues(alpha: 0.15)),
+                    color: sel ? (isDark ? kOrange : kNavy) : (isDark ? Colors.white24 : kNavy.withValues(alpha: 0.15))),
                 ),
                 child: Row(children: [
                   Icon(cat['icon'] as IconData,
                     size: 16,
-                    color: sel ? kOrange : kNavy.withValues(alpha: 0.5)),
+                    color: sel ? Colors.white : (isDark ? Colors.white54 : kNavy.withValues(alpha: 0.5))),
                   const SizedBox(width: 7),
                   Text(cat['short'] as String,
                     style: TextStyle(
-                      color: sel ? Colors.white : kNavy,
+                      color: sel ? Colors.white : (isDark ? Colors.white : kNavy),
                       fontWeight:
                           sel ? FontWeight.bold : FontWeight.normal,
                       fontSize: 13)),
@@ -215,47 +216,55 @@ class _CategoryScreenState extends State<CategoryScreen> {
 
   // ── Category title ────────────────────────────────────────────────────────────
   Widget _categoryTitle(Map<String, dynamic> cat, int productCount) {
-    return Row(children: [
-      Icon(cat['icon'] as IconData, color: kOrange, size: 20),
-      const SizedBox(width: 8),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(cat['label'] as String,
-            style: const TextStyle(
-              fontSize: 18, fontWeight: FontWeight.bold, color: kNavy)),
-          Text(cat['sub'] as String,
-            style: TextStyle(
-              color: kNavy.withValues(alpha: 0.5), fontSize: 12)),
-        ])),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: kOrange.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12)),
-        child: Text('$productCount items',
-          style: const TextStyle(
-            color: kOrange, fontSize: 12, fontWeight: FontWeight.w600))),
-    ]);
+    return Builder(
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return Row(children: [
+          Icon(cat['icon'] as IconData, color: kOrange, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(cat['label'] as String,
+                style: TextStyle(
+                  fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : kNavy)),
+              Text(cat['sub'] as String,
+                style: TextStyle(
+                  color: isDark ? Colors.white60 : kNavy.withValues(alpha: 0.5), fontSize: 12)),
+            ])),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: kOrange.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12)),
+            child: Text('$productCount items',
+              style: const TextStyle(
+                color: kOrange, fontSize: 12, fontWeight: FontWeight.w600))),
+        ]);
+      },
+    );
   }
 
   // ── Product card ──────────────────────────────────────────────────────────────
   Widget _productCard(
       Product p, FavoriteProvider fav, CartProvider cart) {
-    return GestureDetector(
-      onTap: () => Navigator.push(context,
-        MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p))),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: kNavy.withValues(alpha: 0.07),
-              blurRadius: 8, offset: const Offset(0, 2))
-          ],
-        ),
+    return Builder(
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return GestureDetector(
+          onTap: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p))),
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardColor,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [
+                BoxShadow(
+                  color: isDark ? Colors.black26 : kNavy.withValues(alpha: 0.07),
+                  blurRadius: 8, offset: const Offset(0, 2))
+              ],
+            ),
         child: Row(children: [
           // ── Exercise 1: Network image ──────────────────────────────────────
           ClipRRect(
@@ -290,25 +299,25 @@ class _CategoryScreenState extends State<CategoryScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(p.name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: kNavy, fontSize: 14)),
+                    color: isDark ? Colors.white : kNavy, fontSize: 14)),
                 const SizedBox(height: 2),
                 Text(p.category,
                   style: TextStyle(
-                    color: kNavy.withValues(alpha: 0.45), fontSize: 11)),
+                    color: isDark ? Colors.white60 : kNavy.withValues(alpha: 0.45), fontSize: 11)),
                 const SizedBox(height: 5),
                 Row(children: [
                   Text('\$${p.price.toStringAsFixed(2)}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: kNavy, fontSize: 14)),
+                      color: isDark ? Colors.white : kNavy, fontSize: 14)),
                   if (p.oldPrice != null) ...[
                     const SizedBox(width: 6),
                     Text('\$${p.oldPrice!.toStringAsFixed(0)}',
                       style: TextStyle(
                         decoration: TextDecoration.lineThrough,
-                        color: kOrange.withValues(alpha: 0.55),
+                        color: isDark ? Colors.white54 : kOrange.withValues(alpha: 0.55),
                         fontSize: 11)),
                   ],
                   if (p.discountPercent != null &&
@@ -318,7 +327,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
                       padding: const EdgeInsets.symmetric(
                         horizontal: 5, vertical: 2),
                       decoration: BoxDecoration(
-                        color: kOrange.withValues(alpha: 0.1),
+                        color: kOrange.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(5)),
                       child: Text('-${p.discountPercent}%',
                         style: const TextStyle(
@@ -335,7 +344,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
                 fav.isFavorite(p)
                     ? Icons.favorite
                     : Icons.favorite_border,
-                color: fav.isFavorite(p) ? kOrange : kNavy),
+                color: fav.isFavorite(p) ? kOrange : (isDark ? Colors.white70 : kNavy)),
               onPressed: () {
                 final wasFav = fav.isFavorite(p);
                 fav.toggleFavorite(p);
@@ -358,6 +367,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
           ]),
         ]),
       ),
+    );
+      },
     );
   }
 }

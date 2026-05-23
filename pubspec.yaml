@@ -16,10 +16,15 @@ dependencies:
   firebase_auth: ^5.3.1       # Auth – email/password + Google
   google_sign_in: ^6.2.1      # Google OAuth flow
   cloud_firestore: ^5.6.12
+  sqflite: ^2.4.2+1
+  path: ^1.9.1
+  shared_preferences: ^2.5.5
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  firebase_core_platform_interface: ^6.0.3
+  sqflite_common_ffi: ^2.3.7+1
 
 flutter:
   uses-material-design: true

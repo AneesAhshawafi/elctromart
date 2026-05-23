@@ -33,6 +33,12 @@ class AuthService extends ChangeNotifier {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final GoogleSignIn _googleSignIn = GoogleSignIn();
 
+  AuthService() {
+    _auth.authStateChanges().listen((_) {
+      notifyListeners();
+    });
+  }
+
   // ── Convenience getters ─────────────────────────────────────────────────────
 
   User? get currentUser => _auth.currentUser;
@@ -108,10 +114,17 @@ class AuthService extends ChangeNotifier {
         // On Web, use the Firebase native popup. It relies on firebase_options
         // and doesn't require separate google_sign_in client ID config.
         final authProvider = GoogleAuthProvider();
+        authProvider.setCustomParameters({'prompt': 'select_account'});
         await _auth.signInWithPopup(authProvider);
         print('[AuthService] Google Web sign-in: ${_auth.currentUser?.email}');
         return const AuthSuccess();
       } else {
+        // Clear any leftover cached Google Sign-In session before starting
+        try {
+          await _googleSignIn.signOut();
+          await _googleSignIn.disconnect();
+        } catch (_) {}
+
         // Mobile uses the google_sign_in package to get native tokens.
         final googleUser = await _googleSignIn.signIn();
         if (googleUser == null) {
@@ -186,6 +199,7 @@ class AuthService extends ChangeNotifier {
         // _googleSignIn.signOut() is only used on Mobile.
         // Calling it on Web release mode can hang the Future forever.
         await _googleSignIn.signOut();
+        await _googleSignIn.disconnect();
       } catch (_) {}
     }
     

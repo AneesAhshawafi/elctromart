@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/cart_provider.dart';
 import '../providers/favorite_provider.dart';
+import '../providers/theme_provider.dart';
 import '../models/product_model.dart';
 import '../services/product_service.dart';
 import '../services/auth_service.dart';
@@ -62,9 +63,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final cart = Provider.of<CartProvider>(context);
     final fav  = Provider.of<FavoriteProvider>(context);
+    final isDark = Provider.of<ThemeProvider>(context).isDarkMode;
 
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: StreamBuilder<List<Product>>(
         stream: _productsStream,
         builder: (context, snapshot) {
@@ -85,7 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: 20),
 
                       // ── Exercise 1: Category switcher ──────────────────────
-                      _categoryChips(),
+                      _categoryChips(context, isDark),
                       const SizedBox(height: 24),
 
                       if (isLoading)
@@ -101,9 +103,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           'Featured Deals',
                           'Curated picks just for you',
                           featured,
+                          isDark,
                         ),
                         const SizedBox(height: 12),
-                        _productRow(featured, fav, cart),
+                        _productRow(featured, fav, cart, isDark),
                         const SizedBox(height: 28),
 
                         if (bestSellers.isNotEmpty) ...[
@@ -112,9 +115,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             'Best Sellers',
                             'What our customers love most',
                             bestSellers,
+                            isDark,
                           ),
                           const SizedBox(height: 12),
-                          _productRow(bestSellers, fav, cart),
+                          _productRow(bestSellers, fav, cart, isDark),
                         ],
                         const SizedBox(height: 32),
                       ],
@@ -131,8 +135,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ── Header ──────────────────────────────────────────────────────────────────
   Widget _buildHeader(BuildContext context) {
+    final themeProvider = Provider.of<ThemeProvider>(context);
+    final isDark = themeProvider.isDarkMode;
+    final currentUser = Provider.of<AuthService>(context, listen: false).currentUser;
+
     return Container(
-      color: kNavy,
+      color: Theme.of(context).primaryColor,
       padding: EdgeInsets.only(
         top: MediaQuery.of(context).padding.top + 12,
         left: 16, right: 16, bottom: 14,
@@ -148,22 +156,49 @@ class _HomeScreenState extends State<HomeScreen> {
             child: const Icon(Icons.bolt, color: Colors.white, size: 22),
           ),
           const SizedBox(width: 10),
-          RichText(
-            text: const TextSpan(
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                TextSpan(text: 'Electro',
-                  style: TextStyle(color: Colors.white, fontSize: 20,
-                    fontWeight: FontWeight.bold, letterSpacing: 0.3)),
-                TextSpan(text: 'Mart',
-                  style: TextStyle(color: kOrange, fontSize: 20,
-                    fontWeight: FontWeight.bold, letterSpacing: 0.3)),
+                RichText(
+                  text: const TextSpan(
+                    children: [
+                      TextSpan(text: 'Electro',
+                        style: TextStyle(color: Colors.white, fontSize: 18,
+                          fontWeight: FontWeight.bold, letterSpacing: 0.3)),
+                      TextSpan(text: 'Mart',
+                        style: TextStyle(color: kOrange, fontSize: 18,
+                          fontWeight: FontWeight.bold, letterSpacing: 0.3)),
+                    ],
+                  ),
+                ),
+                if (currentUser != null)
+                  Text(
+                    currentUser.displayName ?? currentUser.email ?? '',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w400,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
               ],
             ),
           ),
-          const Spacer(),
           IconButton(
             icon: const Icon(Icons.search, color: Colors.white, size: 24),
             onPressed: () {},
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+          ),
+          const SizedBox(width: 12),
+          IconButton(
+            icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode, color: Colors.white, size: 22),
+            onPressed: () {
+              themeProvider.toggleTheme();
+            },
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
           ),
@@ -192,7 +227,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // ── Exercise 1: Category Chips ───────────────────────────────────────────────
   //
   // Each chip triggers an API call to the matching endpoint.
-  Widget _categoryChips() {
+  Widget _categoryChips(BuildContext context, bool isDark) {
     return SizedBox(
       height: 44,
       child: ListView.separated(
@@ -211,20 +246,20 @@ class _HomeScreenState extends State<HomeScreen> {
               duration: const Duration(milliseconds: 200),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
-                color: sel ? kNavy : Colors.white,
+                color: sel ? (isDark ? kOrange : kNavy) : Theme.of(context).scaffoldBackgroundColor,
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(
-                  color: sel ? kNavy : kNavy.withValues(alpha: 0.15)),
-                boxShadow: [BoxShadow(color: kNavy.withValues(alpha: 0.06), blurRadius: 4)],
+                  color: sel ? (isDark ? kOrange : kNavy) : (isDark ? Colors.white24 : kNavy.withValues(alpha: 0.15))),
+                boxShadow: [BoxShadow(color: isDark ? Colors.black26 : kNavy.withValues(alpha: 0.06), blurRadius: 4)],
               ),
               child: Row(children: [
                 Icon(cat['icon'] as IconData,
                   size: 16,
-                  color: sel ? kOrange : kNavy.withValues(alpha: 0.6)),
+                  color: sel ? Colors.white : (isDark ? Colors.white54 : kNavy.withValues(alpha: 0.6))),
                 const SizedBox(width: 6),
                 Text(cat['label'] as String,
                   style: TextStyle(
-                    color: sel ? Colors.white : kNavy,
+                    color: sel ? Colors.white : (isDark ? Colors.white : kNavy),
                     fontSize: 13,
                     fontWeight: sel ? FontWeight.bold : FontWeight.w500)),
               ]),
@@ -237,17 +272,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ── Section Header ──────────────────────────────────────────────────────────
   Widget _sectionHeader(BuildContext ctx, String title, String sub,
-      List<Product> products) {
+      List<Product> products, bool isDark) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title,
-            style: const TextStyle(
-                fontSize: 18, fontWeight: FontWeight.bold, color: kNavy)),
+            style: TextStyle(
+                fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : kNavy)),
           Text(sub,
             style: TextStyle(
-                color: kNavy.withValues(alpha: 0.5), fontSize: 12)),
+                color: isDark ? Colors.white60 : kNavy.withValues(alpha: 0.5), fontSize: 12)),
         ]),
         TextButton(
           onPressed: () => _showSheet(ctx, title, products),
@@ -260,12 +295,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ── Horizontal Product Row ──────────────────────────────────────────────────
   Widget _productRow(
-      List<Product> products, FavoriteProvider fav, CartProvider cart) {
+      List<Product> products, FavoriteProvider fav, CartProvider cart, bool isDark) {
     if (products.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Text('No products available.',
-          style: TextStyle(color: Colors.black38)),
+          style: TextStyle(color: isDark ? Colors.white38 : Colors.black38)),
       );
     }
     return SizedBox(
@@ -274,13 +309,13 @@ class _HomeScreenState extends State<HomeScreen> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.only(left: 16),
         itemCount: products.length,
-        itemBuilder: (_, i) => _card(products[i], fav, cart),
+        itemBuilder: (_, i) => _card(products[i], fav, cart, isDark),
       ),
     );
   }
 
   // ── Product Card ─────────────────────────────────────────────────────────────
-  Widget _card(Product p, FavoriteProvider fav, CartProvider cart) {
+  Widget _card(Product p, FavoriteProvider fav, CartProvider cart, bool isDark) {
     final isFav = fav.isFavorite(p);
     return GestureDetector(
       onTap: () => Navigator.push(context,
@@ -289,10 +324,10 @@ class _HomeScreenState extends State<HomeScreen> {
         width: 190,
         margin: const EdgeInsets.only(right: 14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: Theme.of(context).cardColor,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
-            BoxShadow(color: kNavy.withValues(alpha: 0.08),
+            BoxShadow(color: isDark ? Colors.black26 : kNavy.withValues(alpha: 0.08),
               blurRadius: 10, offset: const Offset(0, 4))
           ],
         ),
@@ -370,18 +405,18 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(p.name,
-                style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.bold, color: kNavy),
+                style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : kNavy),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 3),
               Text(p.category,
                 style: TextStyle(
-                  color: kNavy.withValues(alpha: 0.45), fontSize: 11)),
+                  color: isDark ? Colors.white60 : kNavy.withValues(alpha: 0.45), fontSize: 11)),
               const SizedBox(height: 6),
               Row(children: [
                 Text('\$${p.price.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 15, color: kNavy)),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold, fontSize: 15, color: isDark ? Colors.white : kNavy)),
                 if (p.oldPrice != null) ...[
                   const SizedBox(width: 6),
                   Text('\$${p.oldPrice!.toStringAsFixed(0)}',
@@ -432,7 +467,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kBg,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => DraggableScrollableSheet(
@@ -440,7 +475,9 @@ class _HomeScreenState extends State<HomeScreen> {
         minChildSize: 0.5,
         maxChildSize: 0.92,
         expand: false,
-        builder: (_, ctrl) => Column(children: [
+        builder: (_, ctrl) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          return Column(children: [
           Container(
             margin: const EdgeInsets.symmetric(vertical: 12),
             width: 40, height: 4,
@@ -450,20 +487,20 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             child: Row(children: [
               Text(title,
-                style: const TextStyle(
-                  fontSize: 20, fontWeight: FontWeight.bold, color: kNavy)),
+                style: TextStyle(
+                  fontSize: 20, fontWeight: FontWeight.bold, color: isDark ? Colors.white : kNavy)),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: kNavy.withValues(alpha: 0.08),
+                  color: isDark ? Colors.white12 : kNavy.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(12)),
                 child: Text('${products.length} items',
                   style: TextStyle(
-                    color: kNavy.withValues(alpha: 0.7), fontSize: 12))),
+                    color: isDark ? Colors.white70 : kNavy.withValues(alpha: 0.7), fontSize: 12))),
             ]),
           ),
-          Divider(color: kNavy.withValues(alpha: 0.1), height: 1),
+          Divider(color: isDark ? Colors.white24 : kNavy.withValues(alpha: 0.1), height: 1),
           Expanded(
             child: ListView.builder(
               controller: ctrl,
@@ -483,11 +520,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       horizontal: 16, vertical: 6),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: Theme.of(context).cardColor,
                       borderRadius: BorderRadius.circular(14),
                       boxShadow: [
                         BoxShadow(
-                          color: kNavy.withValues(alpha: 0.06),
+                          color: isDark ? Colors.black26 : kNavy.withValues(alpha: 0.06),
                           blurRadius: 6)
                       ]),
                     child: Row(children: [
@@ -511,16 +548,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(p.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold, color: kNavy)),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold, color: isDark ? Colors.white : kNavy)),
                             Text(p.category,
                               style: TextStyle(
-                                color: kNavy.withValues(alpha: 0.5),
+                                color: isDark ? Colors.white60 : kNavy.withValues(alpha: 0.5),
                                 fontSize: 12)),
                             Text('\$${p.price.toStringAsFixed(2)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: kNavy, fontSize: 13)),
+                                color: isDark ? Colors.white : kNavy, fontSize: 13)),
                           ])),
                       // ── Exercise 2: favorite toggle in sheet ────────────
                       StatefulBuilder(
@@ -529,7 +566,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             fav.isFavorite(p)
                               ? Icons.favorite
                               : Icons.favorite_border,
-                            color: fav.isFavorite(p) ? kOrange : kNavy),
+                            color: fav.isFavorite(p) ? kOrange : (isDark ? Colors.white70 : kNavy)),
                           onPressed: () {
                             fav.toggleFavorite(p);
                             setS(() {});
@@ -550,7 +587,8 @@ class _HomeScreenState extends State<HomeScreen> {
               },
             ),
           ),
-        ]),
+          ]);
+        },
       ),
     );
   }

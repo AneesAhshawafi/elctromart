@@ -14,9 +14,16 @@ import 'screens/favorite_screen.dart';
 import 'screens/cart_screen.dart';
 import 'screens/auth/welcome_screen.dart';
 import 'screens/auth/verify_email_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'repositories/theme_repository.dart';
+import 'providers/theme_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize SharedPreferences
+  final prefs = await SharedPreferences.getInstance();
+  final themeRepository = ThemeRepository(prefs);
 
   // ── Firebase initialization ────────────────────────────────────────────────
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
@@ -24,11 +31,12 @@ Future<void> main() async {
   // ── Seed Firestore (Exercise 2) ───────────────────────────────────────────
   await ProductService().seedProductsToFirestore();
 
-  runApp(const MyApp());
+  runApp(MyApp(themeRepository: themeRepository));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final ThemeRepository themeRepository;
+  const MyApp({super.key, required this.themeRepository});
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +44,13 @@ class MyApp extends StatelessWidget {
       providers: [
         // Auth service — available to every screen in the tree.
         ChangeNotifierProvider(create: (_) => AuthService()),
-        ChangeNotifierProvider(create: (_) => CartProvider()),
+        ChangeNotifierProxyProvider<AuthService, CartProvider>(
+          create: (_) => CartProvider(),
+          update: (_, auth, cart) {
+            cart?.updateUserId(auth.currentUser?.uid);
+            return cart!;
+          },
+        ),
         ChangeNotifierProxyProvider<AuthService, FavoriteProvider>(
           create: (_) => FavoriteProvider(),
           update: (_, auth, favorite) {
@@ -44,23 +58,44 @@ class MyApp extends StatelessWidget {
             return favorite!;
           },
         ),
+        ChangeNotifierProvider(create: (_) => ThemeProvider(themeRepository)),
       ],
-      child: MaterialApp(
-        title: 'ElectroMart',
-        theme: ThemeData(
-          brightness: Brightness.light,
-          scaffoldBackgroundColor: const Color(0xFFF4F5F7),
-          primaryColor: const Color(0xFF0C1E35),
-          colorScheme: const ColorScheme.light(
-            primary: Color(0xFF0C1E35),
-            secondary: Color(0xFFF04E23),
-            surface: Color(0xFFF4F5F7),
-          ),
-        ),
-        debugShowCheckedModeBanner: false,
-        // Named route used by VerifyEmailScreen's "Back to Login" button.
-        initialRoute: '/',
-        routes: {'/': (_) => const _AuthGate()},
+      child: Consumer<ThemeProvider>(
+        builder: (context, themeProvider, child) {
+          return MaterialApp(
+            title: 'ElectroMart',
+            themeMode: themeProvider.themeMode,
+            theme: ThemeData(
+              brightness: Brightness.light,
+              scaffoldBackgroundColor: const Color(0xFFF4F5F7),
+              primaryColor: const Color(0xFF0C1E35),
+              colorScheme: const ColorScheme.light(
+                primary: Color(0xFF0C1E35),
+                secondary: Color(0xFFF04E23),
+                surface: Color(0xFFF4F5F7),
+              ),
+            ),
+            darkTheme: ThemeData(
+              brightness: Brightness.dark,
+              scaffoldBackgroundColor: const Color(0xFF121212), // Dark gray/black
+              primaryColor: const Color(0xFF1E2A38), // Slightly lighter navy for components
+              colorScheme: const ColorScheme.dark(
+                primary: Color(0xFF1A3A5C), // Lighter navy
+                secondary: Color(0xFFF04E23), // Keep orange accent
+                surface: Color(0xFF1E1E1E), // Component surfaces
+              ),
+              bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+                backgroundColor: Color(0xFF1E2A38),
+                selectedItemColor: Color(0xFFF04E23),
+                unselectedItemColor: Colors.white54,
+              ),
+            ),
+            debugShowCheckedModeBanner: false,
+            // Named route used by VerifyEmailScreen's "Back to Login" button.
+            initialRoute: '/',
+            routes: {'/': (_) => const _AuthGate()},
+          );
+        },
       ),
     );
   }

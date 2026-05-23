@@ -13,14 +13,15 @@ class FavoriteScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final fav  = Provider.of<FavoriteProvider>(context);
     final cart = Provider.of<CartProvider>(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Column(
         children: [
           // Header
           Container(
-            color: kNavy,
+            color: Theme.of(context).primaryColor,
             padding: EdgeInsets.only(
               top: MediaQuery.of(context).padding.top + 12,
               left: 16, right: 16, bottom: 14),
@@ -47,37 +48,37 @@ class FavoriteScreen extends StatelessWidget {
 
           Expanded(
             child: fav.favorites.isEmpty
-              ? _emptyState()
+              ? _emptyState(context, isDark)
               : ListView.builder(
                   padding: const EdgeInsets.all(16),
                   itemCount: fav.favorites.length,
                   itemBuilder: (ctx, i) =>
-                    _favCard(fav.favorites[i], fav, cart, ctx)),
+                    _favCard(fav.favorites[i], fav, cart, ctx, isDark)),
           ),
         ],
       ),
     );
   }
 
-  Widget _emptyState() => Center(
+  Widget _emptyState(BuildContext context, bool isDark) => Center(
     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       Container(
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          color: kNavy.withValues(alpha: 0.06), shape: BoxShape.circle),
+          color: isDark ? Colors.white12 : kNavy.withValues(alpha: 0.06), shape: BoxShape.circle),
         child: const Icon(Icons.favorite_border, size: 56, color: kOrange),
       ),
       const SizedBox(height: 20),
-      const Text('No saved items yet',
-        style: TextStyle(color: kNavy, fontSize: 18, fontWeight: FontWeight.bold)),
+      Text('No saved items yet',
+        style: TextStyle(color: isDark ? Colors.white : kNavy, fontSize: 18, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       Text('Browse our collection and tap the\nheart icon to save products here.',
         textAlign: TextAlign.center,
-        style: TextStyle(color: kNavy.withValues(alpha: 0.5), fontSize: 13)),
+        style: TextStyle(color: isDark ? Colors.white60 : kNavy.withValues(alpha: 0.5), fontSize: 13)),
     ]),
   );
 
-  Widget _favCard(Product p, FavoriteProvider fav, CartProvider cart, BuildContext ctx) {
+  Widget _favCard(Product p, FavoriteProvider fav, CartProvider cart, BuildContext ctx, bool isDark) {
     return GestureDetector(
       onTap: () => Navigator.push(ctx,
         MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p))),
@@ -85,9 +86,11 @@ class FavoriteScreen extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: Theme.of(ctx).cardColor,
           borderRadius: BorderRadius.circular(14),
-          boxShadow: [BoxShadow(color: kNavy.withValues(alpha: 0.07), blurRadius: 8, offset: const Offset(0, 2))],
+          boxShadow: [BoxShadow(
+            color: isDark ? Colors.black26 : kNavy.withValues(alpha: 0.07), 
+            blurRadius: 8, offset: const Offset(0, 2))],
         ),
         child: Row(children: [
           ClipRRect(
@@ -102,13 +105,13 @@ class FavoriteScreen extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p.name,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: kNavy)),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : kNavy)),
             const SizedBox(height: 3),
             Text(p.category,
-              style: TextStyle(color: kNavy.withValues(alpha: 0.45), fontSize: 12)),
+              style: TextStyle(color: isDark ? Colors.white60 : kNavy.withValues(alpha: 0.45), fontSize: 12)),
             const SizedBox(height: 5),
             Text('\$${p.price.toStringAsFixed(2)}',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: kNavy)),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: isDark ? Colors.white : kNavy)),
           ])),
           Column(children: [
             IconButton(
